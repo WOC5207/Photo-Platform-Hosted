@@ -39,7 +39,7 @@ clicking one gives **Start**, **Stop**, **Restart** and **Logs**.
 change affects. The same files can also be edited in the browser from the
 stack's **Edit Stack** menu.
 
-**Look at the photos.** `\\SERVER\pinhaoshe-database` is the photo library
+**Look at the photos.** `\\SERVER\pinhaoshe-photobase` is the photo library
 (`u/<account-id>/...` and `platform/`). Browse and copy freely, but don't
 rename, move or delete files there: the database refers to them by name.
 
@@ -52,7 +52,7 @@ logs `Starting server...` once it's up; the tunnel logs
 | Share | Storage | Holds |
 | --- | --- | --- |
 | `pinhaoshe-web` | `internal-ssds` pool (mirrored SSDs), secondary storage **None** | `docker-compose.yml`, `.env`, `pg/` (the database) |
-| `pinhaoshe-database` | cache first, mover → array | every photo and site image |
+| `pinhaoshe-photobase` | cache first, mover → array | every photo and site image |
 
 - The database must stay on a share whose secondary storage is **None**: the
   mover must never shift a running database's files. `pg/` is owned by the
@@ -100,7 +100,7 @@ docker exec photo-platform-db pg_dump -U photo -d photo -Fc \
 find /mnt/user/pinhaoshe-web/backups -name 'photo-*.dump' -mtime +30 -delete
 ```
 
-Then copy `pinhaoshe-web/backups/` and `pinhaoshe-database/` off the server
+Then copy `pinhaoshe-web/backups/` and `pinhaoshe-photobase/` off the server
 (another machine, a USB disk or cloud storage). The parity disk protects
 against a disk failing, not against deletion or a bad update.
 
@@ -170,18 +170,18 @@ Unraid stays off the internet while you rehearse.
 3. Copy the photos. From a Synology or another Linux host, on Unraid:
 
    ```sh
-   rsync -a --delete admin@NAS:/volume1/docker/pinhaoshe/data/photos/ /mnt/user/pinhaoshe-database/
+   rsync -a --delete admin@NAS:/volume1/docker/pinhaoshe/data/photos/ /mnt/user/pinhaoshe-photobase/
    ```
 
    From a Windows host, with Docker Desktop running and `KEY` the private key
    Unraid accepts:
 
    ```powershell
-   docker run --rm -v C:\path\to\data\photos:/src:ro -v KEY:/key:ro alpine:3.22 sh -c "apk add -q rsync openssh-client && cp /key /k && chmod 600 /k && rsync -a --delete -e 'ssh -i /k -o StrictHostKeyChecking=accept-new' /src/ root@SERVER:/mnt/user/pinhaoshe-database/"
+   docker run --rm -v C:\path\to\data\photos:/src:ro -v KEY:/key:ro alpine:3.22 sh -c "apk add -q rsync openssh-client && cp /key /k && chmod 600 /k && rsync -a --delete -e 'ssh -i /k -o StrictHostKeyChecking=accept-new' /src/ root@SERVER:/mnt/user/pinhaoshe-photobase/"
    ```
 
    Then give the files to the app's user (uid 1000):
-   `chown -R 1000:100 /mnt/user/pinhaoshe-database`.
+   `chown -R 1000:100 /mnt/user/pinhaoshe-photobase`.
 
 4. Start the app (`photo-platform` → **Start**) and check it on the server:
    `curl -fsS http://127.0.0.1:3000/api/health/ready`. Compare a page and a

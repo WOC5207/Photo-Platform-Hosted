@@ -7,7 +7,7 @@
 # Where the data lives (change the left-hand side of the volume lines if your
 # shares are named differently):
 #   /mnt/user/pinhaoshe-web/pg      the database (a cache-only pool share)
-#   /mnt/user/pinhaoshe-database    every photo (cache -> array share)
+#   /mnt/user/pinhaoshe-photobase    every photo (cache -> array share)
 name: pinhaoshe
 
 services:
@@ -63,7 +63,7 @@ services:
     volumes:
       # A share whose files the mover may shift from cache to array; the app
       # always sees one folder.
-      - /mnt/user/pinhaoshe-database:/data/photos
+      - /mnt/user/pinhaoshe-photobase:/data/photos
     labels:
       net.unraid.docker.webui: "https://pinhaoshe.ca"
 
