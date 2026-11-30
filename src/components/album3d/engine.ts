@@ -947,7 +947,8 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     lastInteraction = clock;
     let cell: Cell;
     const nextRow = { lane: selectedCell.lane, row: selectedCell.row + (move?.direction ?? 0) };
-    if (pendingCell && fileAt(pendingCell) === index) cell = pendingCell;
+    // A card in a lane that's sunk out of the way (see setLane) is never the one to raise.
+    if (pendingCell && fileAt(pendingCell) === index && !locked(pendingCell.lane)) cell = pendingCell;
     else if (move?.axis === "file" && fileAt(nextRow) === index) cell = nextRow;
     else {
       const home = homeCell(index);
@@ -965,9 +966,11 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       if (lift.value > 1e-3) outgoing.set(cellKey(selectedCell), { cell: selectedCell, lift: { ...lift } });
       const back = outgoing.get(cellKey(cell));
       outgoing.delete(cellKey(cell));
-      // An ejected album opened goes on up from where it stands.
+      // An ejected album opened goes on up from where it stands, and its
+      // rise hands over to the lift (it would add to it once the card is left).
       lift.value = back?.lift.value ?? riseLift(cellKey(cell));
       lift.velocity = back?.lift.velocity ?? 0;
+      rises.delete(cellKey(cell));
       rotation.value = rotation.velocity = targetRotation = 0;
       if (!reduced) {
         pulses.push({ ...cell, time: clock });
@@ -2519,6 +2522,11 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       if (column === laneLock) return;
       laneLock = column;
       standby = null;
+      // The home screen's ejected albums can stand on another photographer's
+      // card (see chooseFeatured). Kept to the album's own lane, that card
+      // would sink with the rest and take the raised album out of view, so
+      // the album moves to its nearest card of its own.
+      if (selectedIndex >= 0 && files[selectedIndex]?.column === column && locked(selectedCell.lane)) select(selectedIndex);
       invalidate();
     },
     setStudyFocus(index) {
