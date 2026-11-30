@@ -13,6 +13,10 @@ invites the rest — they get a site without ever touching Docker.
 > covers the basics; **[docs/DEPLOY_SYNOLOGY.md](docs/DEPLOY_SYNOLOGY.md)**
 > goes further, including connecting a custom domain with HTTPS end to end.
 
+> **Running on Unraid, or moving a live site there?** See
+> **[docs/DEPLOY_UNRAID.md](docs/DEPLOY_UNRAID.md)**: one appdata folder, a
+> Cloudflare Tunnel instead of port forwarding, and a step-by-step cut-over.
+
 > **WeChat Mini Program backend:** the versioned visitor API is documented in
 > `openapi/miniapp-v1.yaml`; deployment gates, server-only configuration and
 > rollback are in **[docs/WECHAT_MINIAPP.md](docs/WECHAT_MINIAPP.md)**.

@@ -1,0 +1,32 @@
+# Unraid additions, loaded on top of docker-compose.yml. Copy this file next to
+# docker-compose.yml on the server as `docker-compose.override.yml` and plain
+# `docker compose up -d` picks it up automatically. See docs/DEPLOY_UNRAID.md.
+name: pinhaoshe
+
+services:
+  db:
+    volumes:
+      # Absolute paths, so the data stays on the array/cache pool even when the
+      # compose files live somewhere else (e.g. Compose Manager keeps its stacks
+      # on the USB flash drive, which must never hold the database).
+      - ${UNRAID_DATA_DIR:-/mnt/user/appdata/pinhaoshe/data}/pg:/var/lib/postgresql/data
+
+  app:
+    volumes:
+      - ${UNRAID_DATA_DIR:-/mnt/user/appdata/pinhaoshe/data}/photos:/data/photos
+
+  # The way in from the internet: a Cloudflare Tunnel connector, so the router
+  # needs no port forwarding and Unraid needs no reverse proxy. Off unless
+  # `.env` sets COMPOSE_PROFILES=tunnel, so a copy being tested on Unraid can
+  # never join the live tunnel by accident (two connectors on one tunnel share
+  # its traffic between them). The tunnel's public hostname in the Cloudflare
+  # dashboard points at http://app:3000.
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - app
