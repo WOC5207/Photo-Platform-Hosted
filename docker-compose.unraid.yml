@@ -1,0 +1,86 @@
+# Photo Platform on Unraid: a complete compose file, managed from the Docker
+# tab with the Docker Compose Manager plugin. On the server it is saved as
+# docker-compose.yml in the `pinhaoshe-web` share, next to `.env`, so both can
+# be edited from Windows Explorer (\\SERVER\pinhaoshe-web). See
+# docs/DEPLOY_UNRAID.md.
+#
+# Where the data lives (change the left-hand side of the volume lines if your
+# shares are named differently):
+#   /mnt/user/pinhaoshe-web/pg      the database (a cache-only pool share)
+#   /mnt/user/pinhaoshe-photobase    every photo (cache -> array share)
+name: pinhaoshe
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: photo-platform-db
+    restart: unless-stopped
+    # No `ports:` on purpose: only the app container can reach the database.
+    environment:
+      POSTGRES_USER: photo
+      POSTGRES_DB: photo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      # Keep this on a pool share whose secondary storage is None, so the
+      # mover never touches a running database.
+      - /mnt/user/pinhaoshe-web/pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photo -d photo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_SHARED_BUFFERS:-128MB}
+      - -c
+      - effective_cache_size=${DB_EFFECTIVE_CACHE_SIZE:-4GB}
+    mem_limit: ${DB_MEMORY_LIMIT:-768m}
+
+  app:
+    image: ${PHOTO_PLATFORM_IMAGE:-ghcr.io/woc5207/photo-platform-hosted:stable}
+    container_name: photo-platform
+    restart: unless-stopped
+    depends_on:
+      db:
+        # The entrypoint runs `prisma migrate deploy` immediately on start.
+        condition: service_healthy
+    ports:
+      # Loopback only: visitors arrive through the tunnel below, and nobody on
+      # the LAN can bypass it or forge proxy headers.
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Paths/hosts inside the container. Do not change these; change the
+      # volume line below instead.
+      DATABASE_URL: "postgresql://photo:${POSTGRES_PASSWORD}@db:5432/photo?schema=public&connection_limit=10"
+      PHOTOS_DIR: "/data/photos"
+      NODE_OPTIONS: "--max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-768}"
+      MALLOC_ARENA_MAX: "2"
+      IMAGE_PROCESSING_CONCURRENCY: "${IMAGE_PROCESSING_CONCURRENCY:-1}"
+    mem_limit: ${APP_MEMORY_LIMIT:-1536m}
+    volumes:
+      # A share whose files the mover may shift from cache to array; the app
+      # always sees one folder.
+      - /mnt/user/pinhaoshe-photobase:/data/photos
+    labels:
+      net.unraid.docker.webui: "https://pinhaoshe.ca"
+
+  # The way in from the internet: a Cloudflare Tunnel connector, so the router
+  # needs no port forwarding and Unraid needs no reverse proxy. Its public
+  # hostname in the Cloudflare dashboard points at http://app:3000, and
+  # TUNNEL_TOKEN comes from .env.
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    container_name: photo-platform-tunnel
+    # Two connectors on one tunnel split visitors between them. While another
+    # host still serves the site, this line keeps the tunnel off; delete it at
+    # the cut-over (docs/DEPLOY_UNRAID.md, step 6).
+    profiles: ["until-cutover"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - app
