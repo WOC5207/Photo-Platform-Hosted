@@ -41,13 +41,13 @@ const archiveSelect = {
   owner: { select: { id: true, username: true, displayName: true } },
   coverPhoto: {
     where: publicPhotoWhere,
-    select: { id: true, width: true, height: true }
+    select: { id: true, width: true, height: true, placeholder: true }
   },
   photos: {
     where: publicPhotoWhere,
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     take: PRINTS_PER_ALBUM,
-    select: { id: true, width: true, height: true }
+    select: { id: true, width: true, height: true, placeholder: true }
   },
   _count: { select: { photos: { where: publicPhotoWhere } } }
 } satisfies Prisma.EventSelect;
@@ -193,9 +193,20 @@ async function buildArchive(
       dateLabel: formatDateRange(event.dateStart, event.dateEnd),
       photoCount: event._count.photos,
       href: `${ownerBasePath(event.owner.username)}/gallery/${event.slug}`,
-      prints: prints.slice(0, PRINTS_PER_ALBUM).map((p) => {
+      prints: prints.slice(0, PRINTS_PER_ALBUM).map((p, i) => {
         const urls = photoUrls(event.id, p.id);
-        return { id: p.id, thumb: urls.thumb, med: urls.med, full: urls.full, download: urls.download, width: p.width, height: p.height };
+        return {
+          id: p.id,
+          thumb: urls.thumb,
+          med: urls.med,
+          full: urls.full,
+          download: urls.download,
+          width: p.width,
+          height: p.height,
+          // Only the cover is drawn on the field's cards, so only it carries
+          // the blurred stand-in; the rest would just weigh down the page.
+          ...(i === 0 && p.placeholder ? { placeholder: p.placeholder } : {})
+        };
       })
     });
   }
@@ -318,12 +329,14 @@ export async function loadAlbumPhotos(username: string, slug: string): Promise<A
     more: Math.max(0, total - photos.length),
     coverId: event.coverPhotoId,
     photos: photos.map((p) => {
-      const urls = photoUrls(event.id, p.id);
+      const urls = photoUrls(event.id, p.id, p);
       return {
         id: p.id,
         thumb: urls.thumb,
         med: urls.med,
         full: urls.full,
+        xl: urls.xl,
+        placeholder: p.placeholder,
         width: p.width,
         height: p.height,
         caption: formatCredits(p.credits),

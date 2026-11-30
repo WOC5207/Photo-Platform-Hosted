@@ -4,6 +4,7 @@ import { config } from "./config";
 import {
   compressPendingMaster,
   isStoragePreset,
+  RENDITION_VERSION,
   withImageProcessingSlot,
   type CandidatePreset,
   type StoragePreset
@@ -168,6 +169,8 @@ export async function runCompressionJob(photoId: string): Promise<void> {
                "subjectBoxWidth" = ${result.subject.subject?.box.width ?? null},
                "subjectBoxHeight" = ${result.subject.subject?.box.height ?? null},
                "subjectVersion" = ${result.subject.version},
+               placeholder = ${result.placeholder},
+               "renditionVersion" = ${RENDITION_VERSION},
                "compressionClaimedAt" = NULL,
                "compressionFailed" = false
          WHERE id = ${photoId} AND "uploadState" = 'processing'

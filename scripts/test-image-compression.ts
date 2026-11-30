@@ -11,6 +11,7 @@ import {
   finalizePendingMaster,
   pendingSourceFailure,
   replacePendingCandidate,
+  rerenderPhoto,
   resolveUploadExtension,
   storePendingSource,
   type CandidatePreset,
@@ -54,6 +55,7 @@ async function storeAndCompressPending(
     candidateBytes: compressed.candidateBytes,
     renditionBytes: compressed.renditionBytes,
     sourceBytes: compressed.sourceBytes,
+    placeholder: compressed.placeholder,
     bytes:
       compressed.sourceBytes +
       compressed.candidateBytes +
@@ -138,13 +140,27 @@ async function main() {
       "jpg",
       "original"
     );
-    for (const suffix of ["thumb", "med", "full"]) {
+    for (const suffix of ["thumb", "med", "full", "xl"]) {
       assert.equal(
         await exists(path.join(dir, `${"a".repeat(32)}-${suffix}.webp`)),
         true,
         "compression must produce the full rendition set"
       );
     }
+    // A 5000 px wide photo gets the 3840 px size for 4K/Retina screens.
+    const xlMeta = await sharp(path.join(dir, `${"a".repeat(32)}-xl.webp`)).metadata();
+    assert.deepEqual([xlMeta.width, xlMeta.height], [3840, 2534]);
+    assert.equal(
+      (await fs.readdir(dir)).some((name) => name.endsWith(".tmp")),
+      false,
+      "renditions are renamed into place, leaving no temporary files"
+    );
+    // The blurred stand-in: a tiny WebP, 20 px on its long side.
+    assert.ok(original.placeholder, "compression must produce a placeholder");
+    assert.ok(original.placeholder.length < 1000, "the placeholder must stay tiny");
+    const placeholderMeta = await sharp(Buffer.from(original.placeholder, "base64")).metadata();
+    assert.equal(placeholderMeta.format, "webp");
+    assert.deepEqual([placeholderMeta.width, placeholderMeta.height], [20, 13]);
     assert.deepEqual(
       await fs.readFile(path.join(dir, original.sourceFilename)),
       jpeg,
@@ -181,6 +197,18 @@ async function main() {
     assert.equal(
       finalizedOriginal.bytes,
       original.sourceBytes + original.renditionBytes
+    );
+
+    // The sweep that upgrades older photos redoes the renditions from the
+    // stored master: simulate a photo from before -xl and the placeholder.
+    await fs.rm(path.join(dir, `${"a".repeat(32)}-xl.webp`));
+    const redone = await rerenderPhoto(ownerId, eventId, "a".repeat(32), finalizedOriginal.filename);
+    assert.ok(redone.after > redone.before, "redoing must add the -xl rendition's bytes");
+    assert.equal(await exists(path.join(dir, `${"a".repeat(32)}-xl.webp`)), true);
+    assert.ok(redone.placeholder);
+    await assert.rejects(
+      rerenderPhoto(ownerId, eventId, "a".repeat(32), "../escape.jpg"),
+      /Invalid photo filename/
     );
 
     const transparent = await sharp({
@@ -289,6 +317,11 @@ async function main() {
     for (const suffix of ["thumb", "med", "full"]) {
       assert.equal(await exists(path.join(dir, `${tiffId}-${suffix}.webp`)), true);
     }
+    assert.equal(
+      await exists(path.join(dir, `${tiffId}-xl.webp`)),
+      false,
+      "a photo no wider than 2560 px gets no -xl, which would only repeat -full"
+    );
     const finalizedTiff = await finalizePendingMaster(
       ownerId,
       eventId,

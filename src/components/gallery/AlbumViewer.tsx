@@ -6,6 +6,7 @@ import PhotoCreditOverlay from "@/components/PhotoCreditOverlay";
 import { usePresence } from "@/hooks/usePresence";
 import type { PhotoExifDisplay } from "@/lib/exif";
 import { lessMotion } from "@/lib/motion";
+import { largeSrcSet, placeholderStyle, placeholderUrl } from "@/lib/photoSources";
 
 // The site's motion tokens (--ease-out / --ease-in in globals.css), for the
 // animations run from script.
@@ -23,6 +24,10 @@ export interface AlbumPhoto {
   thumb: string;
   med: string;
   full: string;
+  /** The 3840 px size, or "" when the photo has none. */
+  xl: string;
+  /** The blurred stand-in (base64 WebP) shown while it loads. */
+  placeholder: string | null;
   caption: string;
   comment: string;
   socialLinks: { name: string; label: string; url: string }[];
@@ -86,7 +91,9 @@ export default function AlbumViewer({
             <li
               key={photo.id}
               className="overflow-hidden rounded-md"
-              style={{ flexGrow: ar, flexBasis: `calc(${ar} * var(--row-h))` }}
+              // The box keeps the photo's shape before it loads, so the
+              // blurred placeholder has room to show and nothing jumps.
+              style={{ flexGrow: ar, flexBasis: `calc(${ar} * var(--row-h))`, aspectRatio: String(ar) }}
             >
               <button
                 type="button"
@@ -104,6 +111,9 @@ export default function AlbumViewer({
                   sizes="(max-width: 640px) 50vw, 33vw"
                   alt={photo.caption}
                   loading="lazy"
+                  style={placeholderStyle(photo.placeholder, photo.width, photo.height)}
+                  // A photo with transparent areas must not keep the preview behind them.
+                  onLoad={(e) => e.currentTarget.style.removeProperty("background-image")}
                   className="block h-full w-full object-cover transition group-hover:opacity-90"
                 />
                 <PhotoCreditOverlay credit={photo.caption} />
@@ -142,7 +152,7 @@ function preload(photo: AlbumPhoto): Promise<void> {
     new Image().src = photo.thumb; // the ambient backdrop
     const image = new Image();
     image.sizes = "100vw";
-    image.srcset = `${photo.med} 1280w, ${photo.full} 2560w`;
+    image.srcset = largeSrcSet(photo);
     image.src = photo.med;
     ready = image.decode().catch(() => undefined);
     preloaded.set(photo.id, ready);
@@ -422,7 +432,11 @@ function Lightbox({
         aria-hidden
         className="absolute -inset-24"
         style={{
-          backgroundImage: `url(${photo.thumb})`,
+          // The placeholder fills in until the thumbnail arrives.
+          backgroundImage: [
+            `url(${photo.thumb})`,
+            ...(photo.placeholder ? [`url("${placeholderUrl(photo.placeholder, photo.width, photo.height)}")`] : [])
+          ].join(", "),
           backgroundSize: "cover",
           backgroundPosition: "center",
           filter: "blur(40px)"
@@ -450,7 +464,7 @@ function Lightbox({
         <img
           ref={imageRef}
           src={photo.med}
-          srcSet={`${photo.med} 1280w, ${photo.full} 2560w`}
+          srcSet={largeSrcSet(photo)}
           sizes="100vw"
           alt={photo.caption}
           onClick={(e) => e.stopPropagation()}

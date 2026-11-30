@@ -54,6 +54,7 @@ export async function getHomePhotoStreamPage({
       width: true,
       height: true,
       homeWeight: true,
+      placeholder: true,
       event: {
         select: {
           slug: true,
@@ -95,7 +96,8 @@ export async function getHomePhotoStreamPage({
       alt: formatCredits(photo.credits),
       width: photo.width,
       height: photo.height,
-      homeWeight: photo.homeWeight
+      homeWeight: photo.homeWeight,
+      placeholder: photo.placeholder
     });
   }
 

@@ -5,6 +5,8 @@ export interface StreamPhoto {
   width: number;
   height: number;
   homeWeight: number;
+  /** The blurred stand-in (base64 WebP) shown while it loads. */
+  placeholder?: string | null;
 }
 
 export interface StreamEvent {
