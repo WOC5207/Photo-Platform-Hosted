@@ -586,7 +586,8 @@ async function main() {
     "GET /api/images: a published rendition is public but revalidates authorization",
     publishedRendition.status === 200 &&
       publishedRendition.headers.get("cache-control") ===
-        "public, max-age=10, must-revalidate" &&
+        "public, max-age=60, must-revalidate" &&
+      /^public, max-age=\d+$/.test(publishedRendition.headers.get("cloudflare-cdn-cache-control") ?? "") &&
       Boolean(publishedEtag) &&
       revalidatedRendition.status === 304 &&
       publishedRendition.headers.get("x-content-type-options") === "nosniff" &&
