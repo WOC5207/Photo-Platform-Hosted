@@ -1,5 +1,6 @@
 "use client";
 
+import { lessMotion } from "@/lib/motion";
 import { useEffect, useRef, useState, type TouchEvent } from "react";
 import { useTranslations } from "next-intl";
 import { pad } from "../hud";
@@ -44,7 +45,7 @@ export default function PhotosPhoneLoupe({
   const photo = photos[focus];
 
   useEffect(() => {
-    stripRef.current?.querySelector<HTMLElement>("[data-active='true']")?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+    stripRef.current?.querySelector<HTMLElement>("[data-active='true']")?.scrollIntoView({ inline: "center", block: "nearest", behavior: lessMotion() ? "instant" : "smooth" });
   }, [focus]);
 
   useEffect(() => {

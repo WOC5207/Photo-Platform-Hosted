@@ -91,7 +91,7 @@ export default async function BookPage({
   return (
     <ArchivePage
       aside={
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3 sm:gap-5">
           <ArchiveHeading
             crumbs={[
               <Link
@@ -118,7 +118,7 @@ export default async function BookPage({
             {t("alreadyBooked")}{" "}
             <Link
               href={`/book/${token}/check`}
-              className="inline-flex min-h-8 items-center font-semibold text-fg underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="inline-flex min-h-11 items-center font-semibold text-fg underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               {t("checkBookingButton")} <span aria-hidden="true">&nbsp;↗</span>
             </Link>

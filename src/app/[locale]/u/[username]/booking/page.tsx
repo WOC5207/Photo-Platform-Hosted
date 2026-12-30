@@ -104,7 +104,7 @@ export default async function BookingListPage({
                     data-full={remaining > 0 ? undefined : ""}
                     className={`${styles.tile} group flex items-stretch gap-4 py-5 pl-6 pr-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40`}
                   >
-                    <span aria-hidden="true" className="font-meta w-7 shrink-0 pt-1 text-[0.6875rem] tracking-[0.14em] text-fg-subtle">
+                    <span aria-hidden="true" className="font-meta w-7 shrink-0 pt-1 text-[0.6875rem] tracking-[0.14em] text-fg-muted">
                       {pad(i + 1)}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -137,7 +137,7 @@ export default async function BookingListPage({
                     </span>
                     <span
                       aria-hidden="true"
-                      className="self-center text-2xl text-fg-subtle transition duration-200 group-hover:translate-x-1 group-hover:text-fg motion-reduce:transition-none"
+                      className="self-center text-2xl text-fg-subtle transition duration-200 motion-safe:group-hover:translate-x-1 group-hover:text-fg motion-reduce:transition-none"
                     >
                       →
                     </span>

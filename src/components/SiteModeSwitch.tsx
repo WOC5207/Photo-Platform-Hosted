@@ -10,7 +10,8 @@ export function useLeaveFor() {
   const pathname = usePathname();
   return (mode: SiteMode, path?: string) => {
     document.cookie = siteModeCookie(mode);
-    router.push(path ?? (mode === "3d" ? threeDTwin(pathname) : classicTwin(pathname)));
+    const here = pathname + window.location.search + window.location.hash;
+    router.push(path ?? (mode === "3d" ? threeDTwin(here) : classicTwin(here)));
   };
 }
 
@@ -24,6 +25,7 @@ export default function SiteModeSwitch({
   current,
   compact = false,
   caption,
+  beforeLeave,
   className = ""
 }: {
   current: SiteMode;
@@ -31,6 +33,7 @@ export default function SiteModeSwitch({
   compact?: boolean;
   /** With `compact`: a class for the label, which phones then show as a caption under the switch instead. */
   caption?: string;
+  beforeLeave?: () => boolean;
   className?: string;
 }) {
   const t = useTranslations("album3d");
@@ -43,7 +46,7 @@ export default function SiteModeSwitch({
       role="switch"
       aria-checked={on}
       title={t("siteSwitchHint")}
-      onClick={() => leaveFor(on ? "classic" : "3d")}
+      onClick={() => { if (!beforeLeave || beforeLeave()) leaveFor(on ? "classic" : "3d"); }}
       className={`group relative inline-flex min-h-11 items-center gap-2.5 px-2 text-sm ${compact ? `max-sm:min-w-11 max-sm:px-0 ${caption ? "max-sm:flex-col-reverse max-sm:justify-center max-sm:gap-1" : ""}` : ""} font-semibold text-fg-muted transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 ${className}`}
     >
       <span className={compact ? (caption ?? "max-sm:sr-only") : undefined}>{t("siteSwitch")}</span>

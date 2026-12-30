@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 import PageHeader from "@/components/ui/PageHeader";
 import Tabs from "@/components/ui/Tabs";
@@ -6,8 +7,9 @@ import { buttonClasses } from "@/components/ui/Button";
 import SubmitButton from "@/app/[locale]/dashboard/(protected)/preparation/SubmitButton";
 import { createGalleryForBooking } from "@/app/[locale]/dashboard/(protected)/events/workspaceActions";
 
-export default async function EventWorkspaceHeader({ title, galleryId, bookingId, active }: {
+export default async function EventWorkspaceHeader({ title, galleryId, bookingId, active, preview }: {
   title: string;
+  preview?: ReactNode;
   galleryId?: string | null;
   bookingId?: string | null;
   active: "gallery" | "bookings" | "slots" | "equipment";
@@ -22,15 +24,18 @@ export default async function EventWorkspaceHeader({ title, galleryId, bookingId
     ] : [])
   ];
   return <>
-    <Link href="/dashboard/events" className="inline-flex min-h-11 self-start items-center text-sm font-semibold text-fg-subtle underline-offset-4 hover:text-accent hover:underline">{t("back")}</Link>
+    <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <Link href="/dashboard/events" className="inline-flex min-h-11 items-center text-sm font-semibold text-fg-muted underline-offset-4 hover:text-accent hover:underline">{t("back")}</Link>
+      {preview}
+    </div>
     <PageHeader title={title} description={t(active + "Description")}
       action={!bookingId && galleryId
-        ? <Link href={"/dashboard/events/" + galleryId + "/setup"} className={buttonClasses({ variant: "primary" })}>{t("addBooking")}</Link>
+        ? <Link href={"/dashboard/events/" + galleryId + "/setup"} className={buttonClasses()}>{t("addBooking")}</Link>
         : !galleryId && bookingId ? <form action={createGalleryForBooking}>
           <input type="hidden" name="bookingId" value={bookingId} />
           <SubmitButton primary>{t("addGallery")}</SubmitButton>
         </form> : undefined}
     />
-    <Tabs active={active} items={tabs} label={t("eventPages")} />
+    {tabs.length > 1 && <Tabs active={active} items={tabs} label={t("eventPages")} />}
   </>;
 }

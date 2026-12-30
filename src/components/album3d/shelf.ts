@@ -538,7 +538,7 @@ export function createShelf(context: {
       floorMaterial.map?.dispose();
       floorMaterial.dispose();
       floor.geometry.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

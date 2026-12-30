@@ -1,5 +1,6 @@
 "use client";
 
+import { lessMotion } from "@/lib/motion";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { CosplanImageLayer, CosplanLayer, CosplanSlot, CosplanTextLayer } from "@/lib/cosplanTypes";
@@ -402,7 +403,7 @@ export default function CosplanPhoneBoard() {
     const chip = strip?.querySelector<HTMLElement>("[aria-pressed=true]");
     if (!strip || !chip) return;
     const left = chip.offsetLeft - strip.offsetLeft;
-    if (left < strip.scrollLeft || left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollTo({ left: left - 12, behavior: "smooth" });
+    if (left < strip.scrollLeft || left + chip.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollTo({ left: left - 12, behavior: lessMotion() ? "instant" : "smooth" });
   }, [targetIndex]);
 
   const closeMode = () => {

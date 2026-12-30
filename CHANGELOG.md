@@ -49,6 +49,22 @@
 
 ### User experience
 
+- Find photographers by handle and filter gallery albums by title, date or
+  location. The archive index includes thumbnails and bilingual results.
+  Returning from an album restores the gallery filter.
+- Both viewers share links to individual photos, offer a retry when an image
+  fails, and return focus to the last print. Rapid typing and arrow keys keep
+  the display responsive while grouping updates to browser history.
+- The 3D archive keeps its current screen in view during navigation. Portrait
+  light-table links can open without starting WebGL. The scene pauses when
+  hidden and honors reduced motion. Scenes share one lighting map and the
+  photographer carousel reuses up to nine cards as visitors scroll.
+- Visitors can change dates and time slots without retyping their booking
+  details. Photographers can resume uploads from the dashboard and reopen
+  a collapsed photo editor without losing its draft.
+- Public pages load a smaller translation catalog and more compact album data.
+  The photo manager renders editing forms when first opened.
+
 - The sharing poster editor suggests a ratio for the selected photographs. It
   lays the poster out at each common ratio, including 3:4, 2:3 and 3:2, crops
   every frame exactly as the export would, and measures how much of the

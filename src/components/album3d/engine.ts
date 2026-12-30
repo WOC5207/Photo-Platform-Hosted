@@ -29,7 +29,7 @@ import {
   WebGLRenderer
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { addLighting, fitText, forgetShadowLights, imageMaterial, loadImage, makeTexture, photoTexture, screenStep, setShadows } from "./kit";
+import { addLighting, fitText, imageMaterial, loadImage, makeTexture, photoTexture, restoreLighting, screenStep, setShadows } from "./kit";
 import { createCarousel, type Carousel, type CarouselCard } from "./carousel";
 import { createLightTable, type LightTable, type TablePrint } from "./lightTable";
 import type { Board } from "./board";
@@ -38,7 +38,7 @@ import type { PosterStage } from "./poster";
 import type { Reel } from "./reel";
 import type { Rack } from "./rack";
 import type { Shelf } from "./shelf";
-import { onSheet } from "./types";
+import { STAGE_CONTEXT, onSheet } from "./types";
 import {
   columnStrength,
   damp,
@@ -143,17 +143,13 @@ interface StageModule {
 
 export interface EngineOptions {
   files: EngineFile[];
+  /** Current HTML cover previews, keyed by their thumbnail URL. */
+  previews: ReadonlyMap<string, HTMLImageElement>;
   columns: number[][];
   palette: EnginePalette;
   reducedMotion: boolean;
   /** Phones and other coarse pointers: no shadows, smaller textures. */
   lowPower: boolean;
-  /**
-   * The detail view's camera progress (0 to 1, in hundredths) whenever it
-   * changes, so the album's details can follow the camera in, as
-   * RhineLabUI's do.
-   */
-  onDetail?: (progress: number) => void;
   /** Printed on labels. */
   archiveLabel: string;
   onPick: (fileIndex: number) => void;
@@ -174,7 +170,7 @@ export interface EngineOptions {
    * quality (again after motion is reduced), "lost" when the browser dropped
    * WebGL and didn't give it back.
    */
-  onTrouble: (kind: "slow" | "lost") => void;
+  onTrouble: (kind: "slow" | "lost" | "restored") => void;
   /** A print tapped in the 360° study, by its place in the album's prints. */
   onStudyPick?: (index: number) => void;
   /** The album under the mouse while the overview can be browsed (see setBrowse) or on an ejected album (see setFeatured), or -1. */
@@ -224,6 +220,8 @@ export interface ArchiveEngine {
    * its idle motion (the field's breathing, the cards' bob) holds still.
    */
   setBackdrop(backdrop: boolean): void;
+  /** Suspend drawing while HTML completely covers the canvas. */
+  setPaused(paused: boolean): void;
   /** Back to the archive field from the carousel, the light table or the study. */
   showField(): void;
   /** Photographer select; `standing` raises the focused card for its own screen. */
@@ -290,7 +288,7 @@ const STANDBY_STAGGER_S = 0.12;
  * wide screens, on compact screens and phones, and on the narrowest phones.
  */
 const EJECT_LIFT = 2.3;
-const EJECT_STAGGER_S = 0.18;
+const EJECT_STAGGER_S = 0.08;
 const EJECT_COUNT = { wide: 7, compact: 5, narrow: 3 };
 const MAX_ROTATION = 0.8;
 // Opening an album turns it this far so its parts fan out as they separate.
@@ -615,21 +613,22 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   let tier = lowPower ? 1 : 0;
   const TIER_PIXELS = [2, 1.5, 1];
   const TIER_SLOW_MS = [20, 26, 45];
-  setShadows(tier === 0);
   // Shown on the canvas for checking a device in the browser's inspector.
   canvas.dataset.tier = String(tier);
   // Stage wipes and WebGL context loss (see below); declared early because
   // invalidate() reads them during setup.
   let wipe = 1;
-  let rendered = false;
+  let wipeReady = false;
+  let wipeWarmup: Promise<unknown> | null = null;
   let lost = false;
   let lostTimer = 0;
   // The next idle frame's timer (see AMBIENT_WAIT_MS), and whether a phone's
   // page covers the scene (see setBackdrop), which holds its idle motion still.
   let ambientTimer = 0;
   let backdrop = false;
+  let paused = false;
 
-  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  const renderer = new WebGLRenderer({ canvas, ...STAGE_CONTEXT });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -747,7 +746,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     slotFile[slot] = index;
     slotSeen[slot] = clock;
     slotReady[slot] = false;
-    loadImage(cover.thumb)
+    loadImage(cover.thumb, options.previews.get(cover.thumb))
       .then((image) => {
         if (disposed || slotFile[slot] !== index) return;
         // The whole cover, as the cassette holds it: nothing is cropped.
@@ -861,7 +860,6 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   let lastInteraction = 0;
   let detailTarget = false;
   let detail = 0;
-  let detailShown = -1;
   let overviewTarget = false;
   let overview = 0;
   let browse = false;
@@ -927,16 +925,17 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     sharpenSelected = null;
     if (!cover) return;
     const show = (image: HTMLImageElement) => {
-      if (token !== selectedToken) return;
+      if (disposed || token !== selectedToken) return;
       cassette.setPhoto(0, image);
       invalidate();
     };
     const sharpen = () => loadImage(cover.med).then(show).catch(() => undefined);
     // The larger rendition only matters once the card is raised.
-    loadImage(cover.thumb)
+    loadImage(cover.thumb, options.previews.get(cover.thumb))
       .then((image) => {
+        if (disposed || token !== selectedToken) return;
         show(image);
-        if (detailTarget) sharpen();
+        if (detailTarget && !ambientStill()) sharpen();
         else if (token === selectedToken) sharpenSelected = sharpen;
       })
       .catch(() => undefined);
@@ -996,7 +995,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     detailTarget = next;
     lastInteraction = clock;
     if (next) {
-      sharpenSelected?.();
+      if (!ambientStill()) sharpenSelected?.();
       sharpenSelected = null;
     } else {
       targetRotation = 0;
@@ -1013,7 +1012,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     apartTarget = 1;
     targetRotation = targetRotation < -0.2 ? -APART_TURN : APART_TURN;
     // Hidden tabs draw no frames; move on regardless.
-    openTimer = window.setTimeout(finishOpen, 1200);
+    openTimer = window.setTimeout(finishOpen, 450);
     lastInteraction = clock;
     invalidate();
   }
@@ -1160,9 +1159,9 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       const stair = riseHeight({ lane, row });
       const standsBy = standby?.get(key);
       // The staircase's cards go up one after another, and so do the standby cards.
-      const due = stair > 0 ? !rise || clock - riseAt >= (rise.row - row) * RISE_STAGGER_S : standsBy !== undefined && clock >= standsBy;
+      const due = reduced || (stair > 0 ? !rise || clock - riseAt >= (rise.row - row) * RISE_STAGGER_S : standsBy !== undefined && clock >= standsBy);
       const target = selectedHere || !due ? 0 : stair || (standsBy !== undefined ? (ejecting ? EJECT_LIFT : STANDBY_LIFT) : 0);
-      damp(card, target, reduced ? 35 : 4.2, dt);
+      damp(card, target, reduced ? 1000 : 6, dt);
       if (!settled(card, target) || !due) moving = true;
       if (target === 0 && settled(card, 0) && (due || standsBy === undefined)) rises.delete(key);
     }
@@ -1221,6 +1220,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   let cameraGoal: Vector3 | null = null;
   let mode: "field" | "study" | "carousel" | "table" | "stage" = "field";
   let carousel: Carousel | null = null;
+  let preparingCarousel = false;
   let table: LightTable | null = null;
   // The booking board, the prize deck, the poster easel and the events reel: loaded on demand, one shown at a time.
   let stage: StageModule | null = null;
@@ -1403,8 +1403,9 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     const rect = canvas.parentElement?.getBoundingClientRect();
     width = Math.max(1, Math.round(rect?.width ?? canvas.clientWidth));
     height = Math.max(1, Math.round(rect?.height ?? canvas.clientHeight));
-    renderer.setPixelRatio(tierPixels());
-    renderer.setSize(width, height, false);
+    // A sheet also reports changes to its height. Reframe without
+    // reallocating the canvas if the drawing buffer hasn't changed.
+    setPixels(tierPixels());
     camera.aspect = width / height;
     studyCamera.aspect = width / height;
     studyCamera.fov = width / height < 0.8 ? 52 : 34;
@@ -1416,10 +1417,10 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     invalidate();
   }
 
-  const tierPixels = () => Math.min(window.devicePixelRatio || 1, TIER_PIXELS[tier]);
+  const tierPixels = () => Math.min(window.devicePixelRatio || 1, ambientStill() ? 1 : TIER_PIXELS[tier]);
   // A still frame is drawn at the screen's full density (3x on most phones),
   // past the moving tiers' cap, so cards, posters and text aren't upscaled.
-  const restPixels = () => Math.min(window.devicePixelRatio || 1, 3);
+  const restPixels = () => Math.min(window.devicePixelRatio || 1, ambientStill() ? 1 : 3);
   // When things started moving, and whether a frame came slow since.
   let movingSince = -1;
   let slowMove = false;
@@ -1429,21 +1430,24 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   let sharpenTimer = 0;
   /** How long things stay still before the picture is redrawn sharp. */
   const SHARPEN_MS = 250;
+  const logicalSize = new Vector2();
   function setPixels(ratio: number) {
-    if (renderer.getPixelRatio() === ratio) return;
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(width, height, false);
+    renderer.getSize(logicalSize);
+    if (renderer.getPixelRatio() === ratio && logicalSize.x === width && logicalSize.y === height) return;
+    // setPixelRatio already calls setSize. Update all three in one pass.
+    renderer.setDrawingBufferSize(width, height, ratio);
   }
 
   // ----------------------------------------------------------------- loop --
   let raf = 0;
   let last = 0;
   function invalidate() {
+    if (disposed || lost || paused || document.hidden) return;
     if (ambientTimer) {
       window.clearTimeout(ambientTimer);
       ambientTimer = 0;
     }
-    if (!raf && !lost) raf = requestAnimationFrame(frame);
+    if (!raf) raf = requestAnimationFrame(frame);
   }
   /**
    * Frames where only idle motion moves (the field's breathing, the cards'
@@ -1457,7 +1461,19 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   const ambientStill = () => backdrop && width < height * 1.05;
   function ambientFrame() {
     ambientTimer = 0;
-    if (!raf && !lost) raf = requestAnimationFrame(frame);
+    invalidate();
+  }
+
+  function visibilityChanged() {
+    last = 0;
+    if (paused || document.hidden) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      window.clearTimeout(ambientTimer);
+      ambientTimer = 0;
+    } else {
+      invalidate();
+    }
   }
 
   const worldUp = new Vector3(0, 1, 0);
@@ -1499,7 +1515,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
 
   function stepField(dt: number): Motion {
     let moving = false;
-    const rate = (r: number) => (reduced ? 35 : r);
+    const rate = (r: number) => (reduced || ambientStill() ? 1000 : r);
     const railTarget = SLOT_Z - selectedCell.row * ROW_SPACING;
     damp(shoulder, selectedCell.row, rate(5), dt);
     damp(laneFocus, selectedCell.lane, rate(4), dt);
@@ -1508,7 +1524,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       damp(rail, railTarget, rate(3.7), dt);
     }
     damp(rotation, targetRotation, rate(9), dt);
-    damp(apart, apartTarget, rate(4.5), dt);
+    damp(apart, apartTarget, rate(13), dt);
     moving ||= !settled(apart, apartTarget);
     if (opened && apart.value > 0.8) finishOpen();
     // Turn back to face the slot before descending, as the reference does.
@@ -1533,7 +1549,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       : overviewTarget
         ? riseHeight(selectedCell)
         : detailTarget ? DETAIL_LIFT : Math.abs(rotation.value) < 0.02 ? PREVIEW_LIFT : lift.value;
-    damp(lift, liftTarget, rate(4.2), dt);
+    damp(lift, liftTarget, rate(detailTarget ? 8 : 5.5), dt);
     moving ||= !settled(shoulder, selectedCell.row) || !settled(laneFocus, selectedCell.lane);
     moving ||= !fieldDrag && (!settled(trackX, selectedCell.lane * COLUMN_SPACING) || !settled(rail, railTarget));
     moving ||= !settled(lift, liftTarget) || !settled(rotation, targetRotation);
@@ -1558,8 +1574,8 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     if (pulses.length) moving = true;
     pulseGain = MathUtils.lerp(pulseGain, detailTarget ? 0 : 1, 1 - Math.exp(-dt * 8));
     // Idle breathing after 2.5 s.
-    const idle = !reduced && !detailTarget && detail < 0.01 && (overviewTarget || clock - lastInteraction > 2.5);
-    idleGain = MathUtils.lerp(idleGain, idle ? 1 : 0, 1 - Math.exp(-dt * (idle ? 0.8 : 4)));
+    const idle = !reduced && !ambientStill() && !detailTarget && detail < 0.01 && (overviewTarget || clock - lastInteraction > 2.5);
+    idleGain = reduced || ambientStill() ? 0 : MathUtils.lerp(idleGain, idle ? 1 : 0, 1 - Math.exp(-dt * (idle ? 0.8 : 4)));
     // Only the breathing moves: the engine draws it at the ambient rate.
     const ambient = idleGain > 1e-3;
     if (!ambient) idleGain = 0;
@@ -1571,15 +1587,10 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     detail = reduced ? detailGoal : MathUtils.lerp(detail, detailGoal, 1 - Math.exp(-dt * 10));
     if (Math.abs(detail - detailGoal) > 1e-3) moving = true;
     else detail = detailGoal;
-    const shown = Math.round(detail * 100) / 100;
-    if (shown !== detailShown) {
-      detailShown = shown;
-      options.onDetail?.(shown);
-    }
 
     // Menus pull the camera back so the field reads as a backdrop.
     const overviewGoal = overviewTarget ? 1 : 0;
-    overview = reduced ? overviewGoal : MathUtils.lerp(overview, overviewGoal, 1 - Math.exp(-dt * 3));
+    overview = reduced || ambientStill() ? overviewGoal : MathUtils.lerp(overview, overviewGoal, 1 - Math.exp(-dt * 6));
     if (Math.abs(overview - overviewGoal) > 1e-3) moving = true;
     else overview = overviewGoal;
     const browseGoal = browse ? 1 : 0;
@@ -1748,7 +1759,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     // Leave the left side of wide screens to the menu.
     if (!f.portrait) aim.addScaledVector(right, (-0.17 * width * overview) / pixelScale);
     cameraPosition.copy(aim).addScaledVector(viewDirection, distance);
-    const blend = reduced || snapCamera ? 1 : 1 - Math.exp(-dt * 5);
+    const blend = reduced || snapCamera || ambientStill() ? 1 : 1 - Math.exp(-dt * 8);
     snapCamera = false;
     camera.position.lerp(cameraPosition, blend);
     cameraAim.lerp(aim, blend);
@@ -1831,8 +1842,12 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     last = now;
     clock = now / 1000;
     let moving: Motion;
-    if (mode === "carousel" && carousel) moving = carousel.step(dt);
-    else if (mode === "table" && table) moving = table.step(dt);
+    if (mode === "carousel" && carousel) {
+      moving = carousel.step(dt);
+      // Start decoding the covers while the GPU links the shaders. The
+      // previous scene stays visible until this one can draw without blocking.
+      if (preparingCarousel) return;
+    } else if (mode === "table" && table) moving = table.step(dt);
     else if (mode === "stage" && stage) moving = stage.step(dt);
     else if (mode === "study") moving = stepStudy(dt);
     else moving = stepField(dt);
@@ -1871,7 +1886,15 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       setPixels(restPixels());
     }
     renderer.render(...view());
-    rendered = true;
+    if (!reduced && !wipeWarmup) {
+      // Link the shared transition after the first frame. A very early
+      // navigation can cut directly instead of waiting on a program query.
+      const task = renderer.compileAsync(wipeScene, wipeCamera);
+      wipeWarmup = task;
+      task.then(() => {
+        if (task === wipeWarmup) wipeReady = true;
+      }).catch(() => undefined);
+    }
     if (wipe < 1) {
       wipe = reduced ? 1 : Math.min(1, wipe + dt / wipeSeconds);
       // Easing out, so the edge is on screen from the first frames.
@@ -1927,7 +1950,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       cameBack = true;
       tier -= 1;
       canvas.dataset.tier = String(tier);
-      setShadows(tier === 0);
+      setShadows(renderer, tier === 0);
       resize();
       settleUntil = now + 500;
       return;
@@ -1937,7 +1960,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       recovered = cameBack;
       tier += 1;
       canvas.dataset.tier = String(tier);
-      setShadows(false);
+      setShadows(renderer, false);
       resize();
       settleUntil = now + 500;
     } else if (!slowReported) {
@@ -1949,7 +1972,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   // --------------------------------------------------------- transitions --
   // Moving between stages wipes the old stage's last frame away along a
   // diagonal with an accent edge, instead of cutting. Reduced motion cuts.
-  const WIPE_SECONDS = 0.5;
+  const WIPE_SECONDS = 0.3;
   let wipeTexture: FramebufferTexture | null = null;
   const bufferSize = new Vector2();
   const wipeUniforms = {
@@ -1998,7 +2021,8 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
 
   /** Keep the frame on screen now, to wipe away once the next stage draws (or, `spread`, to fade out from the middle). */
   function snapshot(spread = false) {
-    if (reduced || !rendered || lost) return;
+    if (reduced || !wipeReady || lost || paused || ambientStill()) return;
+    if (mode === "carousel" && preparingCarousel) return;
     renderer.render(...view());
     // A wipe still running stays in the picture, so leaving again mid-wipe
     // carries on from what is on screen instead of jumping.
@@ -2017,7 +2041,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     wipeUniforms.edge.value.setStyle(palette.accent, SRGBColorSpace).convertLinearToSRGB();
     wipeUniforms.spread.value = spread ? 1 : 0;
     wipeUniforms.aspect.value = width / height;
-    wipeSeconds = spread ? 0.6 : WIPE_SECONDS;
+    wipeSeconds = spread ? 0.32 : WIPE_SECONDS;
     wipe = 0;
     invalidate();
   }
@@ -2027,6 +2051,8 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   // context restorable; if it isn't back soon, the site offers the classic page.
   function onContextLost() {
     lost = true;
+    window.clearTimeout(ambientTimer);
+    ambientTimer = 0;
     cancelAnimationFrame(raf);
     raf = 0;
     lostTimer = window.setTimeout(() => options.onTrouble("lost"), 3000);
@@ -2034,10 +2060,15 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
   function onContextRestored() {
     lost = false;
     clearTimeout(lostTimer);
+    wipeReady = false;
+    wipeWarmup = null;
+    restoreLighting(renderer);
     wipeTexture?.dispose();
     wipeTexture = null;
     wipe = 1;
+    last = 0;
     resize();
+    options.onTrouble("restored");
   }
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
@@ -2491,6 +2522,7 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     options.onPick(index);
   }
 
+  document.addEventListener("visibilitychange", visibilityChanged);
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", onPointerUp);
@@ -2606,6 +2638,11 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       applyPalette();
       invalidate();
     },
+    setPaused(next) {
+      if (next === paused) return;
+      paused = next;
+      visibilityChanged();
+    },
     setBackdrop(next) {
       if (next === backdrop) return;
       backdrop = next;
@@ -2620,7 +2657,11 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       }
       reduced = next;
       controls.enableDamping = !next;
-      if (next) pulses = [];
+      if (next) {
+        pulses = [];
+        wipe = 1;
+        if (opened) finishOpen();
+      }
       invalidate();
     },
     showField() {
@@ -2628,8 +2669,13 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     },
     showCarousel(focus, standing) {
       if (!carousel) {
-        carousel = createCarousel({ ...stageContext(), cards: options.cards });
+        carousel = createCarousel({ ...stageContext(), cards: options.cards, previews: options.previews });
         carousel.resize(width, height);
+        preparingCarousel = true;
+        renderer.compileAsync(carousel.scene, carousel.camera).catch(() => undefined).then(() => {
+          preparingCarousel = false;
+          if (mode === "carousel") invalidate();
+        });
       }
       carousel.setFocus(focus);
       carousel.setStanding(standing);
@@ -2682,6 +2728,8 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     },
     dispose() {
       disposed = true;
+      selectedToken++;
+      studyToken++;
       cancelAnimationFrame(raf);
       clearTimeout(lostTimer);
       clearTimeout(sharpenTimer);
@@ -2692,10 +2740,10 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       wipeTexture?.dispose();
       wipeQuad.geometry.dispose();
       (wipeQuad.material as ShaderMaterial).dispose();
-      forgetShadowLights();
       cancelAnimationFrame(hoverFrame);
       observer.disconnect();
       onSheet(null);
+      document.removeEventListener("visibilitychange", visibilityChanged);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -2712,8 +2760,9 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
       carousel?.dispose();
       table?.dispose();
       for (const module of Object.values(stages)) module.dispose();
-      for (const thing of [cardGeo, fieldCardGeo, portraitCardGeo, screwGeo, cardMaterial, screwMaterial, faceGeo, faceMaterial, atlas, fieldLights.environment, studyLights.environment])
+      for (const thing of [cardGeo, fieldCardGeo, portraitCardGeo, screwGeo, cardMaterial, screwMaterial, faceGeo, faceMaterial, atlas, fieldLights, studyLights])
         thing.dispose();
+      cellTexture.dispose();
       cards.dispose();
       cardScrews.dispose();
       faces.dispose();

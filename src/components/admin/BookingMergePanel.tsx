@@ -90,7 +90,7 @@ export default function BookingMergePanel({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {event.hasLottery && (
-                    <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-fg-subtle">
+                    <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-fg">
                       {lotteryLabel}
                     </span>
                   )}
@@ -98,7 +98,7 @@ export default function BookingMergePanel({
                     className={
                       event.statusOpen
                         ? "rounded-md bg-success-surface px-2 py-0.5 text-xs text-success"
-                        : "rounded-md bg-surface-2 px-2 py-0.5 text-xs text-fg-subtle"
+                        : "rounded-md bg-surface-2 px-2 py-0.5 text-xs text-fg"
                     }
                   >
                     {event.statusLabel}

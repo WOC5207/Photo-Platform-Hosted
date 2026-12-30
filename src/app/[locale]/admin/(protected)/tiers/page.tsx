@@ -32,17 +32,17 @@ export default async function TiersPage() {
         <p className="mt-1 text-sm text-fg-subtle">{t("intro")}</p>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead className="border-b border-border bg-surface text-left text-fg-subtle">
+      <div className="@container overflow-x-auto rounded-xl border border-border">
+        <table className="w-full text-sm @max-4xl:block">
+          <thead className="border-b border-border bg-surface text-left text-fg-muted @max-4xl:hidden">
             <tr>
-              <th className="px-4 py-3 font-medium">{t("colName")}</th>
-              <th className="px-4 py-3 font-medium">{t("colLimit")}</th>
+              <th scope="col" className="px-4 py-3 font-medium">{t("colName")}</th>
+              <th scope="col" className="px-4 py-3 font-medium">{t("colLimit")}</th>
               <th className="px-4 py-3 font-medium">{t("colAccounts")}</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="@max-4xl:block">
             {tiers.map((tier) => {
               const accountCount = accountCounts.get(tier.id) ?? 0;
               return (
@@ -61,6 +61,8 @@ export default async function TiersPage() {
                     accountCount
                   }}
                   labels={{
+                    name: t("namePlaceholder"),
+                    limit: t("colLimit"),
                     save: t("save"),
                     unit: t("unitGib"),
                     makeDefault: t("makeDefault"),

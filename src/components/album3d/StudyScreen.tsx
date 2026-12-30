@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import SharePhotoButton from "@/components/gallery/SharePhotoButton";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { pad, wrap } from "./hud";
@@ -44,7 +45,6 @@ export default function StudyScreen({
   onReset: () => void;
 }) {
   const t = useTranslations("album3d");
-  const [shared, setShared] = useState<string | null>(null);
   const at = Math.min(focus, Math.max(0, file.prints.length - 1));
   const print = file.prints[at];
 
@@ -64,19 +64,6 @@ export default function StudyScreen({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [at, exploded, file.prints.length, onExplode, onFocus]);
-
-  const share = async () => {
-    if (!print) return;
-    const url = shareUrl(print.id);
-    try {
-      if (touch && navigator.share) await navigator.share({ title: file.title, url });
-      else await navigator.clipboard.writeText(url);
-      setShared(print.id);
-    } catch {
-      // Dismissed, or no clipboard: show the link to copy by hand.
-      window.prompt(t("studyShareManual"), url);
-    }
-  };
 
   return (
     <main id="main-content" tabIndex={-1} className="outline-none">
@@ -144,15 +131,12 @@ export default function StudyScreen({
             >
               {t("studyDownload")} <span aria-hidden="true">↓</span>
             </a>
-            <button
-              type="button"
-              onClick={share}
-              className="inline-flex min-h-10 items-center justify-between gap-3 border border-fg/40 bg-page/80 px-3 text-xs uppercase tracking-[0.08em] transition hover:border-fg"
-            >
-              {shared === print.id ? t("studyShared") : t("studyShare")} <span aria-hidden="true">↗</span>
-            </button>
+            <SharePhotoButton
+              photoId={print.id}
+              getUrl={() => shareUrl(print.id)}
+              className="inline-flex min-h-11 items-center justify-between gap-3 border border-fg/40 bg-page/80 px-3 text-xs uppercase tracking-[0.08em] transition hover:border-fg"
+            />
           </div>
-          <p role="status" className="sr-only">{shared === print.id ? t("studyShared") : ""}</p>
         </aside>
       )}
 
@@ -185,14 +169,12 @@ export default function StudyScreen({
             >
               ↓
             </a>
-            <button
-              type="button"
-              onClick={share}
-              aria-label={t("studyShare")}
-              className="grid h-10 w-10 shrink-0 place-items-center text-sm hover:bg-accent-surface"
-            >
-              ↗
-            </button>
+            <SharePhotoButton
+              compact
+              photoId={print.id}
+              getUrl={() => shareUrl(print.id)}
+              className="grid h-11 w-11 shrink-0 place-items-center text-sm hover:bg-accent-surface"
+            />
             {file.prints.length > 1 && (
               <button
                 type="button"

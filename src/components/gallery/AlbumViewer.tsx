@@ -1,10 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import SharePhotoButton from "./SharePhotoButton";
+import PhotoFrame, { decodePhoto, useWarmPhotos } from "./PhotoFrame";
 import PhotoCreditOverlay from "@/components/PhotoCreditOverlay";
 import { usePresence } from "@/hooks/usePresence";
-import type { PhotoExifDisplay } from "@/lib/exif";
+import { useHistoryReplace } from "@/hooks/useHistoryReplace";
+import type { GalleryPhotoData } from "@/lib/galleryPhoto";
+import { albumPhotos, type AlbumPhoto } from "@/lib/photoUrls";
 import { lessMotion } from "@/lib/motion";
 
 // The site's motion tokens (--ease-out / --ease-in in globals.css), for the
@@ -13,23 +17,10 @@ const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 const EASE_IN = "cubic-bezier(0.4, 0, 1, 1)";
 // How long a step keeps the current photo up while the next one decodes,
 // before it gives up waiting and shows the next one as it loads.
-const DECODE_WAIT_MS = 300;
+const DECODE_WAIT_MS = 140;
 // A swipe this long, or this fast (px per ms), turns the photo.
 const SWIPE_PX = 60;
 const FLICK_SPEED = 0.5;
-
-export interface AlbumPhoto {
-  id: string;
-  thumb: string;
-  med: string;
-  full: string;
-  caption: string;
-  comment: string;
-  socialLinks: { name: string; label: string; url: string }[];
-  width: number;
-  height: number;
-  exif: PhotoExifDisplay;
-}
 
 export interface LightboxLabels {
   open: string;
@@ -39,18 +30,23 @@ export interface LightboxLabels {
 }
 
 export default function AlbumViewer({
-  photos,
+  eventId,
+  photos: data,
   initialPhotoId,
   labels,
+  page = 1,
   positionOffset = 0,
-  totalPhotos = photos.length
+  totalPhotos = data.length
 }: {
-  photos: AlbumPhoto[];
+  eventId: string;
+  photos: GalleryPhotoData[];
   initialPhotoId?: string;
   labels: LightboxLabels;
+  page?: number;
   positionOffset?: number;
   totalPhotos?: number;
 }) {
+  const photos = useMemo(() => albumPhotos(eventId, data), [eventId, data]);
   const [mounted, setMounted] = useState(false);
   const [openIndex, setOpenIndex] = useState<number | null>(() => {
     if (!initialPhotoId) return null;
@@ -68,7 +64,57 @@ export default function AlbumViewer({
   const { present, leaving } = usePresence(openIndex !== null);
   const [lastIndex, setLastIndex] = useState(openIndex);
   if (openIndex !== null && openIndex !== lastIndex) setLastIndex(openIndex);
-  const close = useCallback(() => setOpenIndex(null), []);
+  // One history entry per opening. Stepping replaces it so Back returns to
+  // the gallery, while a direct link can close without leaving the site.
+  const grid = useRef<HTMLUListElement>(null);
+  const returning = useRef(false);
+  const { replace, flush } = useHistoryReplace({ leading: true });
+  const navigate = useCallback((index: number, opening = false) => {
+    const url = new URL(location.href);
+    url.searchParams.set("photo", photos[index].id);
+    if (opening) history.pushState({ galleryPhoto: true }, "", url);
+    else replace(url, { galleryPhoto: Boolean(history.state?.galleryPhoto) });
+    setOpenIndex(index);
+  }, [photos, replace]);
+
+  const close = useCallback(() => {
+    if (returning.current) return;
+    if (history.state?.galleryPhoto) {
+      returning.current = true;
+      flush();
+      history.back();
+    } else {
+      const url = new URL(location.href);
+      url.searchParams.delete("photo");
+      if (page > 1) url.searchParams.set("page", String(page));
+      history.replaceState(null, "", url);
+      setOpenIndex(null);
+    }
+  }, [page, flush]);
+
+  useEffect(() => {
+    const here = location.pathname;
+    function restore() {
+      returning.current = false;
+      if (location.pathname !== here) return;
+      const id = new URL(location.href).searchParams.get("photo");
+      const next = photos.findIndex((photo) => photo.id === id);
+      setOpenIndex(next < 0 ? null : next);
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [photos, initialPhotoId]);
+
+  useEffect(() => {
+    if (openIndex !== null || lastIndex === null) return;
+    const frame = requestAnimationFrame(() => {
+      const button = grid.current?.querySelector<HTMLButtonElement>(`[data-frame="${lastIndex}"]`);
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openIndex, lastIndex]);
 
   return (
     <>
@@ -79,23 +125,24 @@ export default function AlbumViewer({
         row → varied, packed sizes). The item box ends up at the photo's own
         aspect ratio, so object-cover has essentially nothing to crop.
       */}
-      <ul className="flex flex-wrap gap-1 [--row-h:150px] sm:[--row-h:210px] lg:[--row-h:250px]">
+      <ul ref={grid} className="flex flex-wrap gap-1 [--row-h:clamp(76px,calc((100vw_-_72px)/3.25),150px)] sm:[--row-h:210px] lg:[--row-h:250px]">
         {photos.map((photo, i) => {
-          const ar = photo.height ? photo.width / photo.height : 1;
+          const ar = photo.height && photo.width ? photo.width / photo.height : 1;
           return (
             <li
               key={photo.id}
-              className="overflow-hidden rounded-md"
-              style={{ flexGrow: ar, flexBasis: `calc(${ar} * var(--row-h))` }}
+              className="min-w-0 overflow-hidden rounded-md bg-control"
+              style={{ aspectRatio: ar, flexGrow: ar * 10, flexBasis: `calc(${ar} * var(--row-h))` }}
             >
               <button
                 type="button"
-                onClick={() => setOpenIndex(i)}
+                data-frame={i}
+                onClick={() => navigate(i, true)}
                 aria-label={
                   photo.caption ||
                   `${labels.open} ${positionOffset + i + 1} / ${totalPhotos}`
                 }
-                className="group relative block h-full w-full cursor-zoom-in rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+                className="group relative block h-full w-full cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -103,7 +150,10 @@ export default function AlbumViewer({
                   srcSet={`${photo.thumb} 480w, ${photo.med} 1280w`}
                   sizes="(max-width: 640px) 50vw, 33vw"
                   alt={photo.caption}
-                  loading="lazy"
+                  width={photo.width}
+                  height={photo.height}
+                  decoding="async"
+                  loading={i < 3 ? "eager" : "lazy"}
                   className="block h-full w-full object-cover transition group-hover:opacity-90"
                 />
                 <PhotoCreditOverlay credit={photo.caption} />
@@ -121,33 +171,12 @@ export default function AlbumViewer({
           positionOffset={positionOffset}
           totalPhotos={totalPhotos}
           leaving={leaving}
-          onNavigate={setOpenIndex}
+          onNavigate={navigate}
           onClose={close}
         />
       )}
     </>
   );
-}
-
-/**
- * Loads and decodes a photo at the size the viewer will show it, once, so a
- * step can swap to it whole instead of showing an empty frame while it
- * downloads. The browser keeps what was fetched, so the viewer's own <img>
- * then finds it ready.
- */
-const preloaded = new Map<string, Promise<void>>();
-function preload(photo: AlbumPhoto): Promise<void> {
-  let ready = preloaded.get(photo.id);
-  if (!ready) {
-    new Image().src = photo.thumb; // the ambient backdrop
-    const image = new Image();
-    image.sizes = "100vw";
-    image.srcset = `${photo.med} 1280w, ${photo.full} 2560w`;
-    image.src = photo.med;
-    ready = image.decode().catch(() => undefined);
-    preloaded.set(photo.id, ready);
-  }
-  return ready;
 }
 
 /** Whether the visitor has pinch-zoomed the page, so a drag should pan it. */
@@ -176,7 +205,7 @@ function Lightbox({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const imageRef = useRef<HTMLImageElement>(null);
+  const imageRef = useRef<HTMLDivElement>(null);
   // Which way the last step went (1 forward, -1 back), for the new photo's
   // entrance, and the slide still holding the old photo off to the side.
   const direction = useRef(1);
@@ -223,6 +252,8 @@ function Lightbox({
     if (leaving) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) e.preventDefault();
       if (e.key === "Escape") latest.current.onClose();
       else if (e.key === "ArrowLeft") latest.current.prev();
       else if (e.key === "ArrowRight") latest.current.next();
@@ -252,11 +283,11 @@ function Lightbox({
     // Lock body scroll while open
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
+    closeRef.current?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
-      previousFocus?.focus();
+      previousFocus?.focus({ preventScroll: true });
     };
   }, [leaving]);
 
@@ -273,19 +304,15 @@ function Lightbox({
     const swap = () => {
       if (current) setShownIndex(index);
     };
-    const timer = window.setTimeout(swap, DECODE_WAIT_MS);
-    void preload(photos[index]).then(swap);
+    const timer = window.setTimeout(swap, lessMotion() ? 0 : DECODE_WAIT_MS);
+    void decodePhoto(photos[index]).then(swap);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
   }, [index, shown, photos]);
 
-  // The neighbours load while this photo is looked at.
-  useEffect(() => {
-    if (index > 0) void preload(photos[index - 1]);
-    if (index < photos.length - 1) void preload(photos[index + 1]);
-  }, [index, photos]);
+  useWarmPhotos(photos, index, "100vw", !leaving);
 
   // A new photo comes in from the side the step went to.
   const firstShown = useRef(true);
@@ -300,13 +327,14 @@ function Lightbox({
     if (!image) return;
     image.style.transform = "";
     if (lessMotion()) return;
-    image.animate(
+    const entrance = image.animate(
       [
-        { opacity: 0, transform: `translateX(${direction.current * 32}px)` },
+        { opacity: 0.6, transform: `translateX(${direction.current * 18}px)` },
         { opacity: 1, transform: "none" }
       ],
-      { duration: 300, easing: EASE_OUT }
+      { duration: 180, easing: EASE_OUT }
     );
+    return () => entrance.cancel();
   }, [shown]);
 
   // A swipe moves the photo with the finger; let go far or fast enough and
@@ -329,13 +357,13 @@ function Lightbox({
           : { opacity: 1, transform: "none" }
       ],
       turn
-        ? { duration: 200, easing: EASE_IN, fill: "forwards" }
-        : { duration: 300, easing: EASE_OUT }
+        ? { duration: 140, easing: EASE_IN, fill: "forwards" }
+        : { duration: 180, easing: EASE_OUT }
     );
     if (!turn) return;
     slide.current = animation;
     direction.current = turn;
-    animation.onfinish = step;
+    step();
   };
 
   const shootLine = [photo.exif.focalLength, photo.exif.exposure, photo.exif.date]
@@ -431,14 +459,23 @@ function Lightbox({
       <div aria-hidden className="absolute inset-0 bg-black/55" />
 
       <div className="relative z-10 flex items-center justify-between bg-black/30 p-4 backdrop-blur-sm">
-        <span className="text-sm tabular-nums text-neutral-300">
+        <span aria-live="polite" aria-atomic="true" className="text-sm tabular-nums text-white">
           {positionOffset + index + 1} / {totalPhotos}
         </span>
+        <SharePhotoButton
+          photoId={photos[index].id}
+          getUrl={() => {
+            const url = new URL(location.pathname, location.origin);
+            url.searchParams.set("photo", photos[index].id);
+            return url.href;
+          }}
+          className="ml-auto mr-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-3 text-sm text-white hover:bg-white/20 focus-visible:outline-white"
+        />
         <button
           ref={closeRef}
           type="button"
           aria-label={labels.close}
-          onClick={onClose}
+          onClick={(event) => { event.stopPropagation(); onClose(); }}
           className="min-h-11 rounded-full bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           ✕
@@ -446,16 +483,9 @@ function Lightbox({
       </div>
 
       <div className="dialog-panel relative z-10 flex flex-1 items-center justify-center overflow-hidden px-2 pb-4">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          ref={imageRef}
-          src={photo.med}
-          srcSet={`${photo.med} 1280w, ${photo.full} 2560w`}
-          sizes="100vw"
-          alt={photo.caption}
-          onClick={(e) => e.stopPropagation()}
-          className="max-h-full max-w-full rounded-md object-contain shadow-2xl will-change-transform"
-        />
+        <div ref={imageRef} className="relative flex h-full w-full items-center justify-center">
+          <PhotoFrame key={photo.id} photo={photo} sizes="100vw" alt={photo.caption} />
+        </div>
 
         <button
           type="button"

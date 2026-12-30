@@ -2,14 +2,13 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { findOwner, ownerName, ownerBasePath } from "@/lib/owner";
-import { creditSocialLinks, formatCredits, pickText } from "@/lib/content";
-import { photoUrls } from "@/lib/images";
+import { pickText } from "@/lib/content";
+import { galleryPhoto, galleryPhotoSelect } from "@/lib/galleryPhoto";
 import { formatDateRange } from "@/lib/datetime";
 import { publicPhotoWhere } from "@/lib/photoVisibility";
-import { formatPhotoExif } from "@/lib/exif";
 import { platformThemeScope, resolveDashboardThemeMode } from "@/lib/themeColor";
 import { fairField, sliceAlbums, type Archive } from "@/lib/archiveField";
-import type { AlbumPhotos, ArchiveColumn, ArchiveFile, OwnerPalette, RecentAlbum } from "@/components/album3d/types";
+import type { AlbumFeed, ArchiveColumn, OwnerPalette, RecentAlbum } from "@/components/album3d/types";
 
 /** Albums shown in the field. Past this the scene stops being browsable. */
 const MAX_ALBUMS = 160;
@@ -38,7 +37,7 @@ const archiveSelect = {
   location: true,
   dateStart: true,
   dateEnd: true,
-  owner: { select: { id: true, username: true, displayName: true } },
+  owner: { select: { id: true, username: true, displayName: true, settings: { select: { bookingEnabled: true } } } },
   coverPhoto: {
     where: publicPhotoWhere,
     select: { id: true, width: true, height: true }
@@ -82,48 +81,42 @@ function totalsOf(candidates: Candidate[]): Totals {
  *
  * The field's MAX_ALBUMS places are shared out fairly (see fairField), and
  * an address past the field brings its photographer in (loadArchiveSlice).
- * `pinned` albums are in the field whatever their share (the home screen's
- * recently updated ones, which eject from it).
+ * The seven most recently updated albums stay in the field. Find them in
+ * the same pass as the candidate counts, then take titles and owners from
+ * the final visible selection. No second scan of the archive or its owners.
  */
-export async function loadArchive(locale: string, pinned: string[] = []): Promise<Archive> {
-  const candidates = await prisma.event.findMany({ where: archiveWhere, orderBy: archiveOrder, select: candidateSelect });
-  const events = await prisma.event.findMany({
-    where: { ...archiveWhere, id: { in: [...new Set([...fairField(candidates, MAX_ALBUMS), ...pinned])] } },
-    orderBy: archiveOrder,
-    select: archiveSelect
-  });
-  return buildArchive(locale, events, totalsOf(candidates));
-}
-
-/**
- * The home screen's recently updated albums, from any photographer: those
- * most recently edited or given a new public photo, newest first.
- */
-export async function loadRecentAlbums(locale: string, count = 7): Promise<RecentAlbum[]> {
-  const events = await prisma.event.findMany({
+export async function loadArchive(locale: string): Promise<Archive & { recent: RecentAlbum[] }> {
+  const candidates = await prisma.event.findMany({
     where: archiveWhere,
+    orderBy: archiveOrder,
     select: {
-      id: true,
-      slug: true,
-      titleEn: true,
-      titleZh: true,
+      ...candidateSelect,
       updatedAt: true,
-      owner: { select: { username: true, displayName: true } },
       photos: { where: publicPhotoWhere, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } }
     }
   });
-  const updated = (event: (typeof events)[number]) =>
-    Math.max(event.updatedAt.getTime(), event.photos[0]?.createdAt.getTime() ?? 0);
-  return events
-    .sort((a, b) => updated(b) - updated(a))
-    .slice(0, count)
+  const newest = candidates
     .map((event) => ({
       id: event.id,
-      username: event.owner.username,
-      slug: event.slug,
-      title: pickText(locale, event.titleEn, event.titleZh),
-      owner: ownerName(event.owner)
-    }));
+      updated: Math.max(event.updatedAt.getTime(), event.photos[0]?.createdAt.getTime() ?? 0)
+    }))
+    .sort((a, b) => b.updated - a.updated)
+    .slice(0, 7);
+  const ids = new Set(fairField(candidates, MAX_ALBUMS));
+  for (const album of newest) ids.add(album.id);
+  const events = await prisma.event.findMany({
+    where: { ...archiveWhere, id: { in: [...ids] } },
+    orderBy: archiveOrder,
+    select: archiveSelect
+  });
+  const archive = buildArchive(locale, events, totalsOf(candidates));
+  const recent = newest.flatMap(({ id }) => {
+    const file = archive.files.find((f) => f.id === id);
+    if (!file) return [];
+    const owner = archive.columns[file.column];
+    return [{ id, username: owner.username, slug: file.slug, title: file.title, owner: owner.name }];
+  });
+  return { ...archive, recent };
 }
 
 /**
@@ -147,30 +140,20 @@ export async function loadArchiveSlice(locale: string, username: string, slug?: 
   return buildArchive(locale, events, totalsOf(candidates));
 }
 
-async function buildArchive(
+function buildArchive(
   locale: string,
   events: Prisma.EventGetPayload<{ select: typeof archiveSelect }>[],
   totals: Totals
-): Promise<Archive> {
-  const ownerIds = Array.from(new Set(events.map((e) => e.owner.id)));
-  const bookingOff = new Set(
-    (
-      await prisma.siteSettings.findMany({
-        where: { ownerId: { in: ownerIds }, bookingEnabled: false },
-        select: { ownerId: true }
-      })
-    ).map((s) => s.ownerId)
-  );
-
+): Archive {
   const columns: ArchiveColumn[] = [];
-  const files: ArchiveFile[] = [];
+  const files: Archive["files"] = [];
   for (const event of events) {
     let column = columns.find((c) => c.username === event.owner.username);
     if (!column) {
       column = {
         username: event.owner.username,
         name: ownerName(event.owner),
-        bookingEnabled: !bookingOff.has(event.owner.id),
+        bookingEnabled: event.owner.settings?.bookingEnabled ?? true,
         albumCount: totals.get(event.owner.id)?.albums ?? 0,
         photoCount: totals.get(event.owner.id)?.photos ?? 0,
         fileIndexes: []
@@ -193,10 +176,7 @@ async function buildArchive(
       dateLabel: formatDateRange(event.dateStart, event.dateEnd),
       photoCount: event._count.photos,
       href: `${ownerBasePath(event.owner.username)}/gallery/${event.slug}`,
-      prints: prints.slice(0, PRINTS_PER_ALBUM).map((p) => {
-        const urls = photoUrls(event.id, p.id);
-        return { id: p.id, thumb: urls.thumb, med: urls.med, full: urls.full, download: urls.download, width: p.width, height: p.height };
-      })
+      prints: prints.slice(0, PRINTS_PER_ALBUM)
     });
   }
 
@@ -288,8 +268,8 @@ const TABLE_LIMIT = 240;
  * the same credits, comment, links and EXIF the classic lightbox shows. An
  * unknown, unpublished or suspended album comes back empty.
  */
-export async function loadAlbumPhotos(username: string, slug: string): Promise<AlbumPhotos> {
-  const empty = { username, slug, photos: [], more: 0, coverId: null };
+export async function loadAlbumPhotos(username: string, slug: string): Promise<AlbumFeed> {
+  const empty = { eventId: "", username, slug, photos: [], more: 0, coverId: null };
   const owner = await findOwner(username);
   if (!owner) return empty;
   const event = await prisma.event.findFirst({
@@ -304,33 +284,15 @@ export async function loadAlbumPhotos(username: string, slug: string): Promise<A
       where,
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
       take: TABLE_LIMIT,
-      include: {
-        credits: {
-          orderBy: { sortOrder: "asc" },
-          include: { socialLinks: { orderBy: { sortOrder: "asc" } } }
-        }
-      }
+      select: galleryPhotoSelect
     })
   ]);
   return {
+    eventId: event.id,
     username,
     slug,
     more: Math.max(0, total - photos.length),
     coverId: event.coverPhotoId,
-    photos: photos.map((p) => {
-      const urls = photoUrls(event.id, p.id);
-      return {
-        id: p.id,
-        thumb: urls.thumb,
-        med: urls.med,
-        full: urls.full,
-        width: p.width,
-        height: p.height,
-        caption: formatCredits(p.credits),
-        comment: p.comment,
-        socialLinks: creditSocialLinks(p.credits),
-        exif: formatPhotoExif(p)
-      };
-    })
+    photos: photos.map(galleryPhoto)
   };
 }

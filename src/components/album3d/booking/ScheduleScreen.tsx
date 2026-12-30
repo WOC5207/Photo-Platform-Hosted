@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { CART_LIMIT, useBookingStep } from "@/components/booking/useBookingStep";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { createBooking3d, lookupMyBooking, type BookingFormState, type BookingLookupState } from "@/app/[locale]/(public)/book/actions";
@@ -17,6 +18,7 @@ import {
   metaLabel,
   primaryClass,
   secondaryClass,
+  useDirtyGuard,
   useScene,
   useScreenKeys,
   useStage,
@@ -25,9 +27,6 @@ import {
 
 const sheetFoot =
   "sticky -bottom-px z-10 bg-page [@media(max-aspect-ratio:105/100)]:-bottom-[max(20px,env(safe-area-inset-bottom))] [@media(max-aspect-ratio:105/100)]:pb-[max(20px,env(safe-area-inset-bottom))]";
-
-/** Bookings one request can make, as on the classic page. */
-const CART_LIMIT = 20;
 
 /**
  * One booking event's schedule board. Days are columns of time-slot tabs in
@@ -42,29 +41,40 @@ export default function ScheduleScreen({ schedule }: { schedule: BookingSchedule
   return <Schedule key={`${schedule.token}:${round}`} schedule={schedule} onAgain={() => setRound((n) => n + 1)} />;
 }
 
-type Step = "slots" | "review";
-
 function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: () => void }) {
   const t = useTranslations("album3d");
   const tb = useTranslations("booking");
-  const { go, path, key, touch } = useStage();
+  const { go, path, key, touch, setBackHandler } = useStage();
   const scene = useScene("board");
   const [state, formAction, pending] = useActionState<BookingFormState, FormData>(createBooking3d, {});
   const [checkState, checkAction, checking] = useActionState<BookingLookupState, FormData>(lookupMyBooking, {});
   const slotsRef = useRef<HTMLOListElement>(null);
+  const moveIntoView = useRef(false);
+  const [lookup, setLookup] = useState({ name: "", contactValue: "" });
   const days = schedule.days;
   const [day, setDay] = useState(() => Math.max(0, days.findIndex((d) => d.slots.some((s) => s.remaining > 0))));
   // Each day opens on its first time that can still be booked.
   const firstOpen = (index: number) => Math.max(0, days[index]?.slots.findIndex((slot) => slot.remaining > 0) ?? 0);
   const [row, setRow] = useState(() => firstOpen(day));
   useEffect(() => {
-    slotsRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [row]);
+    if (!moveIntoView.current) return;
+    moveIntoView.current = false;
+    const button = slotsRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]');
+    button?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    button?.focus({ preventScroll: true });
+  }, [row, day]);
   const [cart, setCart] = useState<string[]>([]);
-  const [step, setStep] = useState<Step>("slots");
+  const { step, setStep } = useBookingStep(cart.length, pending, state);
   const [subjects, setSubjects] = useState<Record<string, string>>({});
   const [details, setDetails] = useState({ name: "", contactValue: "", email: "", notes: "" });
   const booked = state.bookings && state.bookings.length > 0 ? state.bookings : null;
+  useDirtyGuard(!booked && (Object.values(details).some(Boolean) || Object.values(subjects).some(Boolean)));
+  useEffect(() => {
+    if (step !== "review" || booked) return;
+    setBackHandler?.(() => setStep("slots"));
+    return () => setBackHandler?.(null);
+  }, [setBackHandler, setStep, step, booked]);
+
   const bookable = schedule.open && days.some((d) => d.slots.some((s) => s.remaining > 0));
 
   const slotById = useMemo(
@@ -117,10 +127,6 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
   useEffect(() => {
     scene?.clearStamps();
   }, [scene]);
-  // The sheet was scrolled down to the review's Confirm; filed, it starts again at its heading.
-  useEffect(() => {
-    if (booked) document.getElementById("album3d-booked")?.closest("main")?.scrollTo({ top: 0 });
-  }, [booked]);
   useEffect(() => {
     if (!scene || !booked) return;
     scene.stamp(
@@ -149,16 +155,22 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
     });
   };
   const moveDay = (delta: number) => {
-    if (days.length > 0) setDay((d) => Math.max(0, Math.min(days.length - 1, d + delta)));
+    const next = Math.max(0, Math.min(days.length - 1, day + delta));
+    if (next === day) return;
+    moveIntoView.current = true;
+    setDay(next);
+    setRow(firstOpen(next));
   };
   const moveRow = (delta: number) => {
     const count = focusedDay?.slots.length ?? 0;
-    if (count > 0) setRow((r) => Math.max(0, Math.min(count - 1, Math.min(r, count - 1) + delta)));
+    const next = Math.max(0, Math.min(count - 1, row + delta));
+    if (next === row || !count) return;
+    moveIntoView.current = true;
+    setRow(next);
   };
   const review = () => {
     if (cart.length === 0 || booked) return;
     setStep("review");
-    requestAnimationFrame(() => document.getElementById("album3d-review")?.focus());
   };
 
   useScreenKeys((k, target) => {
@@ -169,7 +181,7 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
       return true;
     }
     // A one-day schedule lays its slots across lanes: ←/→ step along them.
-    const lanes = scene?.columns() ?? 1;
+    const lanes = window.matchMedia("(max-aspect-ratio: 105/100)").matches ? 1 : scene?.columns() ?? 1;
     if (k === "ArrowLeft" || k === "ArrowRight") {
       const delta = k === "ArrowLeft" ? -1 : 1;
       if (lanes > 1) moveRow(delta);
@@ -189,19 +201,20 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
       if (!tile) return;
       if (input.index === flat) toggle(slotById.get(tile.id)?.slot);
       else {
+        moveIntoView.current = true;
         setDay(tile.column);
         setRow(tile.row);
       }
     } else if (input.kind === "wheel") moveRow(input.direction);
     else {
-      const lanes = scene?.columns() ?? 1;
+      const lanes = window.matchMedia("(max-aspect-ratio: 105/100)").matches ? 1 : scene?.columns() ?? 1;
       if (input.x === 0) moveRow(input.y * lanes);
       else if (lanes > 1) moveRow(input.x);
       else moveDay(input.x);
     }
   });
 
-  const errorMessage = state.error
+  const errorMessage = state.error && (!state.failedSlotId || cart.includes(state.failedSlotId))
     ? {
         validation: tb("errorValidation"),
         slotFull: tb("errorSlotFull"),
@@ -234,7 +247,7 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
         {booked ? (
           <section aria-labelledby="album3d-booked" className="mt-6">
             <p className={metaLabel}>{t("bookedKicker")}</p>
-            <h2 id="album3d-booked" role="status" className="mt-2 text-2xl font-bold tracking-[-0.02em]">
+            <h2 id="album3d-booked" data-booking-step="complete" tabIndex={-1} role="status" className="mt-2 text-2xl font-bold tracking-[-0.02em]">
               {tb("batchConfirmedTitle")}
             </h2>
             <p className="mt-1 text-sm text-fg-muted">{tb("batchConfirmedHint", { count: booked.length })}</p>
@@ -276,14 +289,14 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
         ) : !bookable && cart.length === 0 ? (
           <p className="mt-6 text-sm text-fg-muted">{tb("noSlotsNotice")}</p>
         ) : (
-          <form action={formAction} className="mt-5">
+          <form action={formAction} aria-busy={pending} className="mt-5">
             <input type="hidden" name="eventToken" value={schedule.token} />
             {cart.map((id) => (
               <input key={id} type="hidden" name="slotIds" value={id} />
             ))}
 
             {step === "slots" ? (
-              <>
+              <section data-booking-step="slots" tabIndex={-1} aria-label={tb("chooseSlots")} className="outline-none">
                 {days.length > 1 && (
                   <div role="group" aria-label={tb("chooseDay")} className="flex flex-wrap gap-1">
                     {days.map((d, i) => {
@@ -297,52 +310,59 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                             setDay(i);
                             setRow(firstOpen(i));
                           }}
-                          className={`font-meta inline-flex min-h-10 items-center gap-2 px-3 text-[0.6875rem] uppercase tracking-[0.1em] transition ${
-                            i === day ? "bg-fg text-page" : "border border-border-strong hover:border-fg"
+                          className={`font-meta relative inline-flex min-h-11 items-center gap-1 border px-2 text-[0.6875rem] uppercase tracking-[0.06em] transition-colors sm:px-3 ${
+                            i === day ? "border-fg bg-fg text-page" : "border-border-strong hover:border-fg"
                           }`}
                         >
                           {d.label}
-                          {inCart > 0 && <span className="bg-accent px-1 text-[0.625rem] text-page">{inCart}</span>}
+                          {!d.slots.some((slot) => slot.remaining > 0) && <span className="text-[0.625rem] normal-case">{tb("full")}</span>}
+                          {inCart > 0 && <span aria-label={tb("selectedOnDay", { count: inCart })} className="absolute -right-1 -top-1.5 min-w-4 bg-accent px-1 text-[0.6875rem] text-accent-fg">{inCart}</span>}
                         </button>
                       );
                     })}
                   </div>
                 )}
+                {!focusedDay?.slots.length && <p role="status" className="py-6 text-sm text-fg-muted">{tb("noSlotsThisDay")}</p>}
                 <ol ref={slotsRef} aria-label={focusedDay?.label ?? tb("chooseSlots")} className={`${styles.roster} mt-3 grid gap-1`}>
                   {(focusedDay?.slots ?? []).map((slot, r) => {
                     const active = r === Math.min(row, focusedDay.slots.length - 1);
                     const inCart = cart.includes(slot.id);
                     const full = slot.remaining <= 0;
                     return (
-                      <li key={slot.id} onMouseEnter={() => setRow(r)} className="relative">
+                      <li
+                        key={slot.id}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType === "mouse" && !slotsRef.current?.matches(":focus-within")) setRow(r);
+                        }}
+                        className="relative"
+                      >
                         <span aria-hidden="true" className={`absolute left-0 top-1/2 h-8 w-[3px] -translate-y-1/2 bg-fg ${active ? "opacity-100" : "opacity-0"}`} />
                         <button
                           type="button"
                           aria-pressed={inCart}
                           aria-current={active ? "true" : undefined}
-                          disabled={full && !inCart}
+                          disabled={pending || (!inCart && (full || cart.length >= CART_LIMIT))}
+                          aria-describedby={!inCart && cart.length >= CART_LIMIT ? "booking-cart-limit" : undefined}
                           onFocus={() => setRow(r)}
                           onClick={() => {
                             setRow(r);
                             toggle(slot);
                           }}
-                          className={`flex min-h-12 w-full items-center gap-4 py-1.5 pr-3 text-left transition-[background-color,padding] disabled:opacity-40 ${
-                            active ? "bg-fg/[0.06] pl-6" : "pl-4"
-                          }`}
+                          className={`flex min-h-12 w-full scroll-my-20 items-center gap-3 py-1.5 pl-4 pr-3 text-left transition-colors disabled:cursor-not-allowed disabled:text-fg-muted ${inCart ? "bg-accent-surface" : active ? "bg-fg/[0.06]" : ""}`}
                         >
-                          <span className="font-meta w-28 shrink-0 text-sm">{slot.start}–{slot.end}</span>
+                          <span className="font-meta w-24 shrink-0 text-sm sm:w-28">{slot.start}–{slot.end}</span>
                           <span className="min-w-0 flex-1">
-                            {slot.description && <span className="block truncate text-xs text-fg-muted">{slot.description}</span>}
-                            <span className={`font-meta block text-[0.625rem] uppercase tracking-[0.12em] ${full ? "text-fg-subtle" : "text-success"}`}>
+                            {slot.description && <span className="block text-xs text-fg-muted [overflow-wrap:anywhere]">{slot.description}</span>}
+                            <span className={`font-meta block text-[0.625rem] uppercase tracking-[0.12em] ${full ? "text-fg-muted" : "text-success"}`}>
                               {full ? tb("full") : tb("slotsLeft", { count: slot.remaining })}
-                              {slot.price && <span className="ml-2 text-fg-subtle">{slot.price}</span>}
+                              {slot.price && <span className="ml-2 text-fg-muted">{slot.price}</span>}
                             </span>
                           </span>
                           <span
                             aria-hidden="true"
-                            className={`font-meta shrink-0 text-[0.625rem] uppercase tracking-[0.12em] ${inCart ? "bg-accent px-1.5 py-0.5 text-page" : "text-fg-subtle"}`}
+                            className={`grid h-6 w-6 shrink-0 place-items-center text-base ${inCart ? "bg-accent text-accent-fg" : "text-fg-muted"}`}
                           >
-                            {inCart ? t("inTray") : full ? "" : "+"}
+                            {inCart ? "✓" : full || cart.length >= CART_LIMIT ? "" : "+"}
                           </span>
                         </button>
                       </li>
@@ -357,7 +377,7 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                     cart.length > 0 ? sheetFoot : ""
                   }`}
                 >
-                  <p className="text-sm">
+                  <p id="booking-cart-limit" role="status" className="text-sm">
                     <span className="font-semibold">{tb("cartCount", { count: cart.length })}</span>
                     <span className={`block text-xs text-fg-muted ${touch && cart.length > 0 && cart.length < CART_LIMIT ? "hidden" : ""}`}>
                       {cart.length >= CART_LIMIT ? tb("cartLimitReached", { count: CART_LIMIT }) : touch ? t("scheduleTouchHint") : t("scheduleHint")}
@@ -368,12 +388,12 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                     {!touch && <kbd className="font-meta border border-page/40 px-1 text-[0.625rem] font-normal">{key("alt")}</kbd>}
                   </button>
                 </div>
-              </>
+              </section>
             ) : (
-              <section id="album3d-review" tabIndex={-1} aria-labelledby="album3d-review-title" className="outline-none">
+              <section id="album3d-review" data-booking-step="review" tabIndex={-1} aria-labelledby="album3d-review-title" className="outline-none">
                 <div className="flex items-center justify-between gap-3">
                   <h2 id="album3d-review-title" className="text-xl font-bold tracking-[-0.02em]">{tb("reviewTitle")}</h2>
-                  <button type="button" onClick={() => setStep("slots")} className="text-sm underline underline-offset-4">
+                  <button type="button" disabled={pending} onClick={() => setStep("slots")} className="min-h-11 text-sm underline underline-offset-4">
                     {tb("addMoreSlots")}
                   </button>
                 </div>
@@ -381,8 +401,11 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                 <ol className="mt-4 grid gap-2">
                   {cart.map((id) => (
                     <li key={id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border bg-page/70 p-3 ${state.failedSlotId === id ? "border-danger" : "border-border-strong"}`}>
-                      <span className="font-meta text-sm">{when(id)}</span>
-                      <button type="button" disabled={pending} onClick={() => remove(id)} className="text-xs text-danger underline underline-offset-4 disabled:opacity-50">
+                      <span className="font-meta text-sm">
+                        {when(id)}
+                        {slotById.get(id)?.slot.price && <span className="block text-xs text-fg-muted">{slotById.get(id)?.slot.price}</span>}
+                      </span>
+                      <button type="button" disabled={pending} onClick={() => remove(id)} className="min-h-11 text-xs text-danger underline underline-offset-4 disabled:opacity-50">
                         {tb("remove")}
                       </button>
                       {state.failedSlotId === id && <span className="col-span-2 text-xs font-semibold text-danger">{tb("slotNeedsAttention")}</span>}
@@ -422,8 +445,8 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                         onChange={(e) => setDetails((current) => ({ ...current, [name]: e.target.value }))}
                         className={fieldClass}
                       />
-                      {name === "contactValue" && <span className="text-xs text-fg-subtle">{tb("contactHint")}</span>}
-                      {name === "email" && <span className="text-xs text-fg-subtle">{tb("emailHint")}</span>}
+                      {name === "contactValue" && <span className="text-xs text-fg-muted">{tb("contactHint")}</span>}
+                      {name === "email" && <span className="text-xs text-fg-muted">{tb("emailHint")}</span>}
                     </label>
                   ))}
                   <label className="grid gap-1 text-sm">
@@ -440,7 +463,7 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                   </label>
                 </fieldset>
                 {errorMessage && (
-                  <p role="alert" className="mt-4 border-l-2 border-danger bg-danger-surface px-3 py-2 text-sm text-danger">
+                  <p role="alert" data-booking-alert tabIndex={-1} className="mt-4 border-l-2 border-danger bg-danger-surface px-3 py-2 text-sm text-danger">
                     {errorMessage}
                   </p>
                 )}
@@ -480,11 +503,11 @@ function Schedule({ schedule, onAgain }: { schedule: BookingSchedule; onAgain: (
                 <input type="hidden" name="eventToken" value={schedule.token} />
                 <label className="grid gap-1">
                   <span className="text-fg-muted">{tb("nameLabel")} *</span>
-                  <input name="name" required maxLength={200} autoComplete="name" disabled={checking} className={fieldClass} />
+                  <input name="name" value={lookup.name} onChange={(e) => setLookup({ ...lookup, name: e.target.value })} required maxLength={200} autoComplete="name" disabled={checking} className={fieldClass} />
                 </label>
                 <label className="grid gap-1">
                   <span className="text-fg-muted">{tb("contactValue")} *</span>
-                  <input name="contactValue" required maxLength={200} disabled={checking} className={fieldClass} />
+                  <input name="contactValue" value={lookup.contactValue} onChange={(e) => setLookup({ ...lookup, contactValue: e.target.value })} required maxLength={200} disabled={checking} className={fieldClass} />
                 </label>
                 <button type="submit" disabled={checking} className={secondaryClass}>
                   {tb("checkSubmit")} →

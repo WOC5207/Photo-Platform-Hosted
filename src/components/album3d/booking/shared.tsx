@@ -271,7 +271,7 @@ export function BookingPanel({
   // Raising or lowering the sheet moves its content at once (the window
   // gives up or takes back its room); the content then slides from where it
   // was on screen with a transform only, beside the sheet's colour (see
-  // .panel[data-window]::before), RhineLabUI's 300 ms easing out.
+  // .panel[data-window]::before), matching --motion-enter.
   // On wide screens a long panel scrolls inside its column with only a thin
   // scrollbar to say so; while more lies below, its foot fades and a button
   // offers the rest (preparation's notes and add rows sat out of sight).
@@ -303,7 +303,7 @@ export function BookingPanel({
     const sliding = new DOMMatrix(getComputedStyle(sheet).transform).m42;
     sheet.getAnimations().forEach((animation) => animation.cancel());
     sheet.animate([{ transform: `translateY(${was + sliding - sheet.offsetTop}px)` }, { transform: "none" }], {
-      duration: 300,
+      duration: 220,
       easing: "cubic-bezier(0.22, 1, 0.36, 1)"
     });
   }, [raised, windowed]);

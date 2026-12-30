@@ -1,12 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Link } from "@/i18n/navigation";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { Link, usePathname } from "@/i18n/navigation";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SiteModeSwitch from "@/components/SiteModeSwitch";
 import ThemeToggle from "@/components/ThemeToggle";
 import ContactUsButton, { type ContactUsLabels } from "@/components/ContactUsButton";
 import { usePresence } from "@/hooks/usePresence";
+
+/** The current gallery or booking section stays marked on its child pages. */
+export function PublicSectionLink({ href, className, ...props }: ComponentProps<typeof Link> & { href: string }) {
+  const path = usePathname();
+  const active = path === href || path.startsWith(href + "/")
+    || (href.endsWith("/booking") && /^\/(book|my-booking|draw)\//.test(path));
+  return (
+    <Link
+      {...props}
+      href={href}
+      aria-current={active ? (path === href ? "page" : "location") : undefined}
+      className={`${className ?? ""} ${active ? "bg-accent-surface text-fg! underline decoration-accent decoration-2 underline-offset-4" : ""}`}
+    />
+  );
+}
 
 export interface MobileNavLabels {
   directory: string;
@@ -44,12 +59,13 @@ export default function MobileNav({
   useEffect(() => {
     if (!open) return;
     function onClickAway(e: MouseEvent) {
+      if ((e.target as Element)?.closest?.(".dialog-overlay")) return;
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) {
         e.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
@@ -68,14 +84,15 @@ export default function MobileNav({
 
   return (
     <div ref={rootRef} data-leaving={leaving || undefined} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      if (event.relatedTarget?.closest?.('[role="dialog"]')) return;
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }} className="relative shrink-0 xl:hidden">
       <button
         ref={triggerRef}
         type="button"
         aria-label={labels.menu}
         aria-expanded={open}
-        aria-controls="public-mobile-navigation"
+        aria-controls={present ? "public-mobile-navigation" : undefined}
         onClick={() => setOpen((v) => !v)}
         className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong text-fg-muted transition hover:border-fg-faint hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       >
@@ -95,18 +112,18 @@ export default function MobileNav({
           id="public-mobile-navigation"
           aria-label={labels.menu}
           inert={leaving}
-          className="dialog-panel absolute right-0 top-full z-50 mt-2 flex w-52 flex-col gap-1 rounded-xl border border-border bg-raised p-2 text-sm shadow-xl"
+          className="dialog-panel absolute right-0 top-full z-50 mt-2 flex max-h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom))] w-[min(17rem,calc(100vw-2rem))] flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-raised p-2 text-sm shadow-xl"
         >
           <Link href="/" onClick={() => setOpen(false)} className={linkClass}>
             {labels.directory}
           </Link>
-          <Link href={`${basePath}/gallery`} onClick={() => setOpen(false)} className={linkClass}>
+          <PublicSectionLink href={`${basePath}/gallery`} onClick={() => setOpen(false)} className={linkClass}>
             {labels.gallery}
-          </Link>
+          </PublicSectionLink>
           {showBooking && (
-            <Link href={`${basePath}/booking`} onClick={() => setOpen(false)} className={linkClass}>
+            <PublicSectionLink href={`${basePath}/booking`} onClick={() => setOpen(false)} className={linkClass}>
               {labels.booking}
-            </Link>
+            </PublicSectionLink>
           )}
           {showContact && contact && (
             <ContactUsButton

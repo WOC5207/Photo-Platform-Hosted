@@ -7,6 +7,12 @@ import { usePresence } from "@/hooks/usePresence";
 const focusableSelector =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+function available(panel: HTMLElement) {
+  return Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector)).filter(
+    (el) => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length > 0
+  );
+}
+
 export default function Dialog({
   open,
   onClose,
@@ -36,19 +42,19 @@ export default function Dialog({
     document.body.style.overflow = "hidden";
 
     const panel = panelRef.current;
-    const firstFocusable = panel?.querySelector<HTMLElement>(focusableSelector);
-    (firstFocusable ?? panel)?.focus();
+    if (!panel) return;
+    const controls = available(panel);
+    (controls.find((el) => el.hasAttribute("data-initial-focus")) ?? controls[0] ?? panel).focus({ preventScroll: true });
 
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onCloseRef.current();
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const focusable = Array.from(
-        panelRef.current.querySelectorAll<HTMLElement>(focusableSelector)
-      ).filter((el) => !el.hasAttribute("disabled"));
+      const focusable = available(panelRef.current);
       if (focusable.length === 0) {
         e.preventDefault();
         panelRef.current.focus();
@@ -56,10 +62,10 @@ export default function Dialog({
       }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (e.shiftKey && (document.activeElement === first || !focusable.includes(document.activeElement as HTMLElement))) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && (document.activeElement === last || !focusable.includes(document.activeElement as HTMLElement))) {
         e.preventDefault();
         first.focus();
       }
@@ -69,7 +75,7 @@ export default function Dialog({
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
+      previousFocus?.focus({ preventScroll: true });
     };
   }, [open]);
 

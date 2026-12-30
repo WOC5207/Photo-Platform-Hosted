@@ -771,16 +771,7 @@ export async function sweepDownloadCopies(): Promise<void> {
   await fs.writeFile(marker, "");
 }
 
-export function photoUrls(eventId: string, photoId: string) {
-  const base = `/api/images/${eventId}/${photoId}`;
-  return {
-    thumb: `${base}-thumb.webp`,
-    med: `${base}-med.webp`,
-    full: `${base}-full.webp`,
-    /** The full-resolution master, metadata stripped, for downloading. */
-    download: `/api/images/${eventId}/download/${photoId}`
-  };
-}
+export { photoUrls } from "./photoUrls";
 
 // --- Site-level images (background, logo) -------------------------------
 // Not tied to a gallery event; they live under a per-owner "_site" folder (the

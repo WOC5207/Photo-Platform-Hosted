@@ -1,7 +1,8 @@
 import { getTranslations } from "next-intl/server";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ownerName } from "@/lib/owner";
-import { photoUrls, siteImageUrl } from "@/lib/images";
+import { siteImageUrl } from "@/lib/images";
 import { Link } from "@/i18n/navigation";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -21,8 +22,9 @@ export const dynamic = "force-dynamic";
  * is the same rule resolveOwner applies to their site directly.
  */
 export default async function DirectoryPage() {
-  const t = await getTranslations("directory");
-  const tc = await getTranslations("common");
+  const [t, tc, nav, archive] = await Promise.all([
+    getTranslations("directory"), getTranslations("common"), getTranslations("nav"), getTranslations("album3d")
+  ]);
 
   type DirectoryRow = {
     id: string;
@@ -34,7 +36,7 @@ export default async function DirectoryPage() {
     thumbEventId: string | null;
     thumbPhotoId: string | null;
   };
-  const owners = await prisma.$queryRaw<DirectoryRow[]>`
+  const [viewer, owners] = await Promise.all([getCurrentUser(), prisma.$queryRaw<DirectoryRow[]>`
     SELECT
       u."id",
       u."username",
@@ -71,59 +73,61 @@ export default async function DirectoryPage() {
     ) thumb ON true
     WHERE u."status" = 'active' AND thumb."photoId" IS NOT NULL
     ORDER BY u."createdAt" ASC
-  `;
+  `]);
+  const accountHref = viewer ? "/dashboard" : "/login";
+  const accountLabel = viewer ? nav("profileManagement") : t("login");
 
   const cards = owners.map((owner) => ({
     username: owner.username,
     name: ownerName(owner),
     logoUrl: siteImageUrl(owner.logo ?? ""),
-    thumbUrl:
-      owner.thumbEventId && owner.thumbPhotoId
-        ? photoUrls(owner.thumbEventId, owner.thumbPhotoId).med
-        : "",
+    cover: owner.thumbEventId && owner.thumbPhotoId
+      ? { eventId: owner.thumbEventId, photoId: owner.thumbPhotoId }
+      : null,
     albumCount: Number(owner.albumCount),
     photoCount: Number(owner.photoCount)
   }));
 
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col gap-10 px-4 py-7 sm:px-7 sm:py-10 lg:py-14">
-      <header className="flex flex-col gap-6 border-b border-border pb-8 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex max-w-3xl gap-4">
-          <span aria-hidden="true" className="font-meta mt-2 text-[0.6875rem] font-semibold tracking-[0.18em] text-accent">
-            01
-          </span>
-          <div>
-          <h1 className="font-display ui-balance text-4xl font-semibold leading-tight tracking-[-0.04em] sm:text-5xl">
-            {t("title")}
-          </h1>
-          <p className="ui-pretty mt-2 text-sm leading-6 text-fg-subtle">
-            {t("subtitle")}
-          </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 sm:shrink-0 sm:justify-end">
-          <Link href="/cosplan" className={buttonClasses({ variant: "secondary" })}>{t("cosplan")}</Link>
-          <Link href="/sharing-poster" className={buttonClasses({ variant: "secondary" })}>{t("sharingPoster")}</Link>
-          <SiteModeSwitch current="classic" />
-          <LanguageSwitcher />
-          <ThemeToggle label={tc("toggleTheme")} />
-          {/* The only way in for a photographer arriving at the root: every
-              other entrance to /login sits behind a page they cannot reach yet.
-              Shown to everyone rather than hidden once signed in — the login
-              page already redirects an existing session to its dashboard, so
-              the button lands somewhere sensible either way. */}
-          <Link
-            href="/login"
-            className="inline-flex min-h-10 items-center rounded-lg border border-border-strong bg-raised px-3 text-sm font-semibold text-fg-muted transition hover:border-accent/30 hover:text-fg"
-          >
-            {t("login")}
+    <main id="main-content" tabIndex={-1} className="ui-page-enter mx-auto flex min-h-dvh w-full max-w-7xl flex-col gap-4 px-4 pb-12 sm:gap-6 sm:px-7">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border py-2 sm:py-4">
+        <span className="text-sm font-extrabold uppercase tracking-tight max-[380px]:text-xs max-[359px]:sr-only sm:text-2xl">
+          {archive("brandTop")}
+        </span>
+        <nav aria-label={t("tools")} className="order-last grid w-full grid-cols-2 gap-2 sm:flex sm:justify-end lg:order-none lg:w-auto lg:flex-1">
+          {(["cosplan", "sharingPoster"] as const).map((tool) => (
+            <Link
+              key={tool}
+              href={tool === "cosplan" ? "/cosplan" : "/sharing-poster"}
+              aria-label={t(tool)}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-2 text-sm font-medium text-fg-muted transition-colors hover:border-accent hover:text-fg sm:px-4"
+            >
+              <span className="sm:hidden">{t(`${tool}Short`)}</span>
+              <span className="hidden sm:block">{t(tool)}</span>
+              <span aria-hidden="true" className="text-lg">↗</span>
+            </Link>
+          ))}
+        </nav>
+        <div className="flex items-center gap-2 max-[380px]:gap-1 max-[359px]:w-full max-[359px]:justify-between sm:gap-3">
+          <SiteModeSwitch current="classic" compact caption="whitespace-nowrap text-[0.6875rem] sm:text-sm" />
+          <LanguageSwitcher compact />
+          <ThemeToggle label={tc("toggleTheme")} compact />
+          <Link href={accountHref} className="inline-flex min-h-11 items-center rounded-lg bg-fg px-3 text-sm font-semibold text-page transition-colors hover:bg-accent-text">
+            {accountLabel}
           </Link>
         </div>
       </header>
+      <div className="flex items-baseline gap-3 pt-1 sm:pt-4">
+        <span aria-hidden="true" className="font-meta text-[0.6875rem] font-semibold tracking-[0.18em] text-accent-text">01</span>
+        <div>
+          <h1 className="font-display ui-balance text-[2rem] font-semibold leading-tight tracking-[-0.04em] sm:text-5xl">{t("title")}</h1>
+          <p className="ui-pretty mt-1 hidden text-sm leading-6 text-fg-muted sm:block">{t("subtitle")}</p>
+        </div>
+      </div>
 
       {cards.length === 0 ? (
         <EmptyState title={t("empty")} description={t("emptyHint")}
-          action={<Link href="/login" className={buttonClasses({ variant: "secondary" })}>{t("login")}</Link>}
+          action={<Link href={accountHref} className={buttonClasses({ variant: "secondary" })}>{accountLabel}</Link>}
         />
       ) : (
         <DirectorySearch owners={cards} />

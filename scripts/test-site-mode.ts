@@ -4,6 +4,7 @@ import {
   parentScreen,
   parseScreen,
   screenPath,
+  screenTrail,
   siteModeCookie,
   threeDTwin
 } from "../src/lib/siteMode";
@@ -265,6 +266,28 @@ assert.equal(threeDTwin("/dashboard/events/cmevent1/setup"), "/3d/studio/events/
 // Usernames and slugs that need escaping survive the trip.
 assert.equal(threeDTwin("/u/a%20b/gallery/c%2Fd"), "/3d/u/a%20b/albums/c%2Fd");
 assert.equal(classicTwin("/3d/u/a%20b/albums/c%2Fd"), "/u/a%20b/gallery/c%2Fd");
+
+// The in-page Back button should follow the route the visitor actually took.
+// Browsing a carousel or replacing a print must not add a new Back step.
+const visit = (...paths: string[]) => paths.reduce<string[]>((steps, path) => {
+  const screen = parseScreen(path);
+  assert.ok(screen);
+  return screenTrail(steps, path, screen);
+}, []);
+const profile = "/3d/u/george";
+const detail = profile + "/albums/fan-expo-2026";
+const table = detail + "/photos";
+const photo = table + "/cmabc123";
+const other = table + "/cmabc456";
+assert.deepEqual(visit("/3d", detail, table, photo, other), ["/3d", detail, table, other]);
+assert.deepEqual(visit(photo, other, table, detail), [detail]); // deep link
+assert.deepEqual(visit("/3d", profile, "/3d/u/lee"), ["/3d", "/3d/u/lee"]);
+assert.deepEqual(visit("/3d", detail, table, photo, "/3d/settings", photo), ["/3d", detail, table, photo]);
+assert.deepEqual(visit("/3d", profile, detail, table, photo, other, profile), ["/3d", profile]);
+assert.deepEqual(visit("/3d", "/3d/login", profile + "/studio"), ["/3d", profile + "/studio"]);
+assert.deepEqual(visit("/3d", "/3d/albums", detail, table, photo, table), ["/3d", "/3d/albums", detail, table]);
+assert.deepEqual(visit(profile, table, photo, "/3d/u/lee/albums/expo/photos/one"), [profile, table, photo, "/3d/u/lee/albums/expo/photos/one"]);
+assert.equal(threeDTwin(classicTwin(other)), other);
 
 assert.match(siteModeCookie("3d"), /^site_mode=3d; Path=\/; Max-Age=\d+; SameSite=Lax$/);
 

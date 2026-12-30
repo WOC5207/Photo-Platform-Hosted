@@ -1,3 +1,4 @@
+import { EquipmentMessages } from "@/i18n/clientMessages";
 import PlatformThemeScope from "@/components/PlatformThemeScope";
 
 // The palette is read from the database on every request.
@@ -8,5 +9,9 @@ export default function PlatformPublicLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <PlatformThemeScope>{children}</PlatformThemeScope>;
+  return (
+    <EquipmentMessages>
+      <PlatformThemeScope>{children}</PlatformThemeScope>
+    </EquipmentMessages>
+  );
 }

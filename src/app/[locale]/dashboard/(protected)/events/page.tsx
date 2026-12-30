@@ -17,6 +17,7 @@ export default async function AdminEventsPage({
 }) {
   const locale = await getLocale();
   const t = await getTranslations("eventWorkspace");
+  const ta = await getTranslations("adminEvents");
   const user = await requireUser(locale);
   const requestedPage = Number.parseInt((await searchParams).page ?? "1", 10);
   const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
@@ -27,17 +28,19 @@ export default async function AdminEventsPage({
       where: { ownerId: user.id }, orderBy: [{ dateStart: "desc" }, { createdAt: "desc" }],
       skip,
       take: pageSize,
-      include: {
-        coverPhoto: { where: { pendingBatchId: null } },
+      select: {
+        id: true, titleEn: true, titleZh: true, location: true, dateStart: true, dateEnd: true, published: true,
+        coverPhoto: { where: { pendingBatchId: null }, select: { id: true } },
         _count: { select: { photos: { where: { pendingBatchId: null } } } },
         bookingEvent: {
           where: { ownerId: user.id },
-          include: { _count: { select: { days: true } } }
+          select: { id: true, open: true, _count: { select: { days: true } } }
         }
       }
     }),
     prisma.bookingEvent.findMany({
       where: { ownerId: user.id, galleryEventId: null },
+      select: { id: true, titleEn: true, titleZh: true },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       skip,
       take: pageSize
@@ -47,10 +50,10 @@ export default async function AdminEventsPage({
   ]);
   const total = eventTotal + legacyTotal;
   const totalPages = Math.max(1, Math.max(Math.ceil(eventTotal / pageSize), Math.ceil(legacyTotal / pageSize)));
-  return <div className="flex flex-col gap-8">
+  return <div className="flex flex-col gap-4 sm:gap-6">
     <PageHeader title={t("listTitle")} description={t("listDescription")} index="02"
       action={total > 0 ? <Link href="/dashboard/events/new" data-tour="new-event" className={buttonClasses({ variant: "primary" })}>+ {t("newEvent")}</Link> : undefined} />
-    <nav aria-label={t("allEventTools")} className="flex flex-wrap gap-2">
+    <nav aria-label={t("allEventTools")} className="flex flex-wrap gap-x-2 gap-y-0 sm:gap-2">
       <Link href="/dashboard/preparation/slots" className={buttonClasses({ size: "compact", variant: "ghost" })}>{t("allSlots")}</Link>
       <Link href="/dashboard/preparation/equipment" className={buttonClasses({ size: "compact", variant: "ghost" })}>{t("allChecklists")}</Link>
       <Link href="/dashboard/bookings" className={buttonClasses({ size: "compact", variant: "ghost" })}>{t("allBookings")}</Link>
@@ -60,11 +63,11 @@ export default async function AdminEventsPage({
       action={<Link href="/dashboard/events/new" data-tour="new-event" className={buttonClasses({ variant: "primary" })}>+ {t("newEvent")}</Link>}
       steps={["gallery", "bookings", "equipment"].map(key => ({ title: t(key), description: t(key + "Description") }))}
     /> : <ul className="grid gap-4 lg:grid-cols-2">
-      {events.map((event, index) => <li key={event.id} className="ui-panel flex min-w-0 flex-col gap-5 p-5 sm:p-6">
+      {events.map((event, index) => <li key={event.id} className="ui-panel flex min-w-0 flex-col gap-4 p-4 sm:gap-5 sm:p-6">
         <header className="flex items-start gap-4">
           {event.coverPhoto && <img src={photoUrls(event.id, event.coverPhoto.id).thumb} alt="" loading="lazy" className="ui-image-frame h-20 w-20 shrink-0 rounded-lg bg-control object-contain" />}
           <div className="min-w-0 flex-1">
-            <p className="font-meta mb-2 text-xs tabular-nums text-accent">{String(skip + index + 1).padStart(2, "0")} · {formatDateRange(event.dateStart, event.dateEnd) || t("noDate")}</p>
+            <p className="font-meta mb-2 text-xs tabular-nums text-accent-text">{String(skip + index + 1).padStart(2, "0")} · {formatDateRange(event.dateStart, event.dateEnd) || t("noDate")}</p>
             <h2 className="break-words font-display text-2xl font-semibold"><Link href={"/dashboard/events/" + event.id} className="underline-offset-4 hover:underline">{pickText(locale, event.titleEn, event.titleZh)}</Link></h2>
             {event.location && <p className="mt-2 break-words text-sm text-fg-subtle">{event.location}</p>}
           </div>
@@ -75,6 +78,7 @@ export default async function AdminEventsPage({
         </dl>
         <div className="mt-auto flex flex-wrap gap-2">
           <Link href={"/dashboard/events/" + event.id} className={buttonClasses({ size: "compact" })}>{t("gallery")}</Link>
+          <Link href={`/dashboard/events/${event.id}/photos`} className={buttonClasses({ size: "compact" })}>{ta("addPhotos")}</Link>
           {event.bookingEvent ? <>
             <Link href={"/dashboard/bookings/" + event.bookingEvent.id} className={buttonClasses({ size: "compact" })}>{t("bookings")}</Link>
             <Link href={"/dashboard/preparation/equipment?event=" + event.bookingEvent.id} className={buttonClasses({ size: "compact" })}>{t("equipment")}</Link>

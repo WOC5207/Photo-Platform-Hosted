@@ -869,7 +869,7 @@ export function createRack(context: {
       box.dispose();
       for (const material of [boardMaterial, railMaterial, bodyMaterial, pegMaterial, reticleMaterial]) material.dispose();
       pegTexture.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

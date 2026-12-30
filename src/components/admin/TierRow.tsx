@@ -29,6 +29,8 @@ export default function TierRow({
     accountCount: number;
   };
   labels: {
+    name: string;
+    limit: string;
     save: string;
     unit: string;
     makeDefault: string;
@@ -54,8 +56,11 @@ export default function TierRow({
         : null;
 
   return (
-    <tr className="border-b border-border last:border-0">
-      <td className="px-4 py-3">
+    <tr className="border-b border-border last:border-0 @max-4xl:grid @max-4xl:grid-cols-1 @max-4xl:gap-3 @max-4xl:p-4">
+      <td className="px-4 py-3 @max-4xl:p-0">
+        <label className="mb-1 block text-xs font-semibold text-fg-muted @4xl:sr-only" htmlFor={`tier-name-${tier.id}`}>
+          {labels.name}
+        </label>
         <form
           action={updateTier}
           id={`tier-${tier.id}`}
@@ -64,9 +69,10 @@ export default function TierRow({
           <input type="hidden" name="id" value={tier.id} />
           <input
             name="name"
+            id={`tier-name-${tier.id}`}
             defaultValue={tier.name}
             maxLength={60}
-            className="w-40 rounded-lg border border-border-strong bg-page px-2 py-1 text-sm outline-none focus:border-fg-faint"
+            className="min-h-11 w-40 min-w-0 rounded-lg @max-4xl:flex-1 border border-border-strong bg-page px-2 py-1 text-sm outline-none focus:border-fg-faint"
           />
           {tier.isDefault && (
             <span
@@ -79,40 +85,44 @@ export default function TierRow({
         </form>
       </td>
 
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-1.5">
+      <td className="px-4 py-3 @max-4xl:p-0">
+        <label className="mb-1 block text-xs font-semibold text-fg-muted @4xl:sr-only" htmlFor={`tier-limit-${tier.id}`}>
+          {labels.limit}
+        </label>
+        <div className="flex items-center gap-2">
           <input
             form={`tier-${tier.id}`}
             name="quotaGib"
+            id={`tier-limit-${tier.id}`}
             type="number"
             min={0}
             step="0.5"
             defaultValue={tier.quotaGib}
-            className="w-24 rounded-lg border border-border-strong bg-page px-2 py-1 text-sm outline-none focus:border-fg-faint"
+            className="min-h-11 w-24 min-w-0 rounded-lg @max-4xl:flex-1 border border-border-strong bg-page px-2 py-1 text-sm outline-none focus:border-fg-faint"
           />
           <span className="text-xs text-fg-subtle">{labels.unit}</span>
           <button
             form={`tier-${tier.id}`}
             type="submit"
-            className="rounded-lg border border-border-strong px-2.5 py-1 text-xs text-fg-muted hover:border-fg-faint hover:text-fg"
+            className="min-h-11 rounded-lg border border-border-strong bg-raised px-3 py-1 text-sm font-semibold text-fg-muted hover:border-accent hover:text-fg"
           >
             {labels.save}
           </button>
         </div>
       </td>
 
-      <td className="px-4 py-3 text-fg-muted">{labels.accounts}</td>
+      <td className="px-4 py-3 text-fg-muted @max-4xl:p-0">{labels.accounts}</td>
 
-      <td className="px-4 py-3">
-        <div className="flex flex-col items-end gap-1">
-          <div className="flex items-center gap-2">
+      <td className={tier.isDefault ? "@max-4xl:hidden" : "px-4 py-3 @max-4xl:p-0"}>
+        <div className="flex flex-col items-end gap-1 @max-4xl:items-start">
+          <div className="flex flex-wrap items-center gap-2">
             {!tier.isDefault && (
               <form action={setDefaultTier}>
                 <input type="hidden" name="id" value={tier.id} />
                 <button
                   type="submit"
                   title={labels.defaultHint}
-                  className="rounded-lg border border-border-strong px-2.5 py-1 text-xs text-fg-muted hover:border-fg-faint hover:text-fg"
+                  className="min-h-11 rounded-lg border border-border-strong px-3 py-1 text-sm text-fg-muted hover:border-fg-faint hover:text-fg"
                 >
                   {labels.makeDefault}
                 </button>
@@ -130,7 +140,7 @@ export default function TierRow({
                 <input type="hidden" name="id" value={tier.id} />
                 <button
                   type="submit"
-                  className="rounded-lg border border-border-strong px-2.5 py-1 text-xs text-danger hover:border-danger"
+                  className="min-h-11 rounded-lg border border-border-strong px-3 py-1 text-sm text-danger-strong hover:border-danger"
                 >
                   {labels.delete}
                 </button>

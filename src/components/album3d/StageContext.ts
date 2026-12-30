@@ -19,6 +19,8 @@ export interface Stage {
   /** Key names for hints. "alt" is /. */
   key(name: "move" | "confirm" | "back" | "sides" | "alt"): string;
   touch: boolean;
+  /** A multi-step screen can handle the header's Back button locally. */
+  setBackHandler?: (handler: (() => void) | null) => void;
   /** Register an unsaved-changes confirmation message before Esc/Back navigates away. */
   setDirty?: (message: string | null) => void;
   /** Whether a signed-in photographer is previewing their own page as a visitor. */

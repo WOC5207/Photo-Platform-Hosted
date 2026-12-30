@@ -211,37 +211,40 @@ export default async function HomePage({
   const isEmpty = streamEvents.length === 0 && !hasHighlights && !hasSidebar;
 
   return (
-    <div className="flex flex-col gap-10 lg:gap-14">
-      <div className="flex flex-col gap-8 border-b border-border px-1 pb-10 lg:flex-row lg:items-end lg:justify-between lg:gap-14">
-        <div className="flex max-w-4xl flex-col items-start">
-          <span
-            aria-hidden="true"
-            className="font-meta mb-5 text-[0.6875rem] font-semibold tracking-[0.2em] text-accent-text"
-          >
-            {t("portfolioKicker")}
-          </span>
-          <h1 className="font-display ui-balance text-5xl font-semibold leading-[0.98] tracking-[-0.045em] sm:text-6xl lg:text-7xl">
+    <div className="flex flex-col gap-5 sm:gap-8 lg:gap-12">
+      <div className="flex flex-col gap-4 border-b border-border pb-5 sm:gap-6 sm:pb-8 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
+        <div className="flex w-full min-w-0 max-w-4xl flex-col items-start">
+          <div className="mb-1 flex w-full items-center justify-between gap-2 sm:mb-3">
+            <span aria-hidden="true" className="font-meta text-[0.6875rem] font-semibold tracking-[0.18em] text-accent-text">
+              {t("portfolioKicker")}
+            </span>
+            <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-fg-muted transition-colors hover:text-accent-text lg:hidden">
+              <span aria-hidden="true">←</span>
+              {tn("directory")}
+            </Link>
+          </div>
+          <h1 className="font-display ui-balance text-[2.5rem] font-semibold [overflow-wrap:anywhere] leading-[0.98] tracking-[-0.045em] sm:text-6xl lg:text-7xl">
             {heroTitle}
           </h1>
-          <p className="ui-pretty mt-5 max-w-2xl text-base leading-7 text-fg-muted sm:text-lg">
+          <p className="ui-pretty mt-3 max-w-2xl text-base leading-6 text-fg-muted [overflow-wrap:anywhere] sm:mt-5 sm:text-lg">
             {heroSubtitle}
           </p>
-          <div className="mt-7 flex flex-wrap items-center gap-3">
+          <div className="mt-5 grid w-full auto-cols-fr grid-flow-col gap-2 sm:mt-7 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
             <Link
               href={`${base}/gallery`}
-              className={buttonClasses({ variant: "primary", className: "px-5" })}
+              className={buttonClasses({ variant: "primary", className: "text-center max-sm:px-2! max-[359px]:text-xs! sm:px-5" })}
             >
               {t("browseGallery")}
             </Link>
             {settings.bookingEnabled && (
               <Link
                 href={`${base}/booking`}
-                className={buttonClasses({ variant: "secondary", className: "px-5" })}
+                className={buttonClasses({ variant: "secondary", className: "text-center max-sm:px-2! max-[359px]:text-xs! sm:px-5" })}
               >
                 {t("bookingButton")}
               </Link>
             )}
-            <Link href="/" className={buttonClasses({ variant: "ghost" })}>
+            <Link href="/" className={buttonClasses({ variant: "ghost", className: "max-lg:hidden!" })}>
               <span aria-hidden="true">←</span>
               {tn("directory")}
             </Link>
@@ -255,6 +258,8 @@ export default async function HomePage({
           labels={{
             placeholder: t("searchPlaceholder", { creditTerm, subjectTerm }),
             searching: t("searching"),
+            error: t("searchError"),
+            retry: t("retrySearch"),
             noResults: t("noSearchResults")
           }}
         />
@@ -282,7 +287,7 @@ export default async function HomePage({
 
       {!isEmpty && <div className={`grid gap-8 ${hasSidebar ? "lg:grid-cols-[minmax(0,1fr)_21rem]" : ""} lg:items-start`}>
         {streamEvents.length > 0 && (
-          <section className="flex flex-col gap-7 rounded-xl border border-border bg-surface/92 p-5 sm:p-7">
+          <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-surface/92 p-3 sm:gap-7 sm:p-7">
             <div className="flex items-center gap-3">
               <span aria-hidden="true" className="font-meta text-[0.6875rem] font-semibold tracking-[0.16em] text-accent">
                 02

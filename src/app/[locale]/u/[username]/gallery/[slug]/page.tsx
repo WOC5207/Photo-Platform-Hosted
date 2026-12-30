@@ -2,12 +2,11 @@ import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { ownerBasePath, resolveOwner } from "@/lib/owner";
-import { pickText, formatCredits, creditSocialLinks } from "@/lib/content";
-import { photoUrls } from "@/lib/images";
+import { pickText } from "@/lib/content";
+import { galleryPhoto, galleryPhotoSelect } from "@/lib/galleryPhoto";
 import { formatDateRange } from "@/lib/datetime";
-import { formatPhotoExif } from "@/lib/exif";
 import { Link } from "@/i18n/navigation";
-import AlbumViewer, { type AlbumPhoto } from "@/components/gallery/AlbumViewer";
+import AlbumViewer from "@/components/gallery/AlbumViewer";
 import { publicPhotoWhere } from "@/lib/photoVisibility";
 
 export const dynamic = "force-dynamic";
@@ -18,18 +17,25 @@ export default async function AlbumPage({
   searchParams
 }: {
   params: Promise<{ slug: string; username: string }>;
-  searchParams: Promise<{ photo?: string; page?: string }>;
+  searchParams: Promise<{ photo?: string; page?: string; q?: string }>;
 }) {
   const { slug, username } = await params;
   const {
+    q,
     photo: initialPhotoId,
     page: requestedPage
   } = await searchParams;
+  const filter = typeof q === "string" && q ? `q=${encodeURIComponent(q)}` : "";
   const locale = await getLocale();
   const t = await getTranslations("gallery");
 
   const owner = await resolveOwner(username);
   const base = ownerBasePath(owner.username);
+  const gallery = `${base}/gallery`;
+  const albumPage = (index: number) => {
+    const query = [index > 1 ? `page=${index}` : "", filter].filter(Boolean).join("&");
+    return `${gallery}/${slug}${query ? `?${query}` : ""}`;
+  };
   // findFirst, not findUnique: slugs are unique per owner now, so this must
   // name whose gallery it is — otherwise it could serve another photographer's
   // album under this one's URL.
@@ -83,42 +89,21 @@ export default async function AlbumPage({
     ],
     skip: (page - 1) * ALBUM_PAGE_SIZE,
     take: ALBUM_PAGE_SIZE,
-    include: {
-      credits: {
-        orderBy: { sortOrder: "asc" },
-        include: { socialLinks: { orderBy: { sortOrder: "asc" } } }
-      }
-    }
-  });
-
-  const photos: AlbumPhoto[] = pagePhotos.map((p) => {
-    const urls = photoUrls(event.id, p.id);
-    return {
-      id: p.id,
-      thumb: urls.thumb,
-      med: urls.med,
-      full: urls.full,
-      caption: formatCredits(p.credits),
-      comment: p.comment,
-      socialLinks: creditSocialLinks(p.credits),
-      width: p.width,
-      height: p.height,
-      exif: formatPhotoExif(p)
-    };
+    select: galleryPhotoSelect
   });
 
   const description = pickText(locale, event.descriptionEn, event.descriptionZh);
 
   return (
-    <div className="flex flex-col gap-6 rounded-2xl border border-fg/10 bg-page/85 p-6 sm:p-8">
+    <div className="flex flex-col gap-4 rounded-2xl border border-fg/10 bg-page/85 p-3 sm:gap-6 sm:p-8">
       <div>
         <Link
-          href={`${base}/gallery`}
-          className="text-sm text-fg-subtle hover:text-fg"
+          href={filter ? `${gallery}?${filter}` : gallery}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-fg-muted hover:text-accent-text"
         >
           ← {t("backToGallery")}
         </Link>
-        <h1 className="font-display mt-2 text-4xl font-semibold tracking-[-0.04em]">
+        <h1 className="font-display text-4xl font-semibold tracking-[-0.04em] [overflow-wrap:anywhere]">
           {pickText(locale, event.titleEn, event.titleZh)}
         </h1>
         <p className="mt-1 text-sm text-fg-subtle">
@@ -138,7 +123,9 @@ export default async function AlbumPage({
       </div>
 
       <AlbumViewer
-        photos={photos}
+        eventId={event.id}
+        photos={pagePhotos.map(galleryPhoto)}
+        page={page}
         initialPhotoId={initialPhotoId}
         labels={{
           open: t("openPhoto"),
@@ -156,11 +143,7 @@ export default async function AlbumPage({
         >
           {page > 1 ? (
             <Link
-              href={
-                page === 2
-                  ? `${base}/gallery/${slug}`
-                  : `${base}/gallery/${slug}?page=${page - 1}`
-              }
+              href={albumPage(page - 1)}
               className="inline-flex min-h-11 items-center rounded-lg border border-border-strong px-4 py-2 text-sm font-semibold text-fg-muted hover:text-fg"
             >
               {t("previousPage")}
@@ -175,7 +158,7 @@ export default async function AlbumPage({
           </span>
           {page < totalPages ? (
             <Link
-              href={`${base}/gallery/${slug}?page=${page + 1}`}
+              href={albumPage(page + 1)}
               className="inline-flex min-h-11 items-center rounded-lg border border-border-strong px-4 py-2 text-sm font-semibold text-fg-muted hover:text-fg"
             >
               {t("nextPage")}

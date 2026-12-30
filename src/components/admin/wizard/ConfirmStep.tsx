@@ -101,8 +101,8 @@ export default function ConfirmStep({
             return (
               <li
                 key={item.photoId}
-                className="group relative overflow-hidden rounded-md"
-                style={{ flexGrow: ar, flexBasis: `calc(${ar} * var(--row-h))` }}
+                className="group relative min-w-0 overflow-hidden rounded-md bg-control"
+                style={{ aspectRatio: ar, flexGrow: ar * 10, flexBasis: `calc(${ar} * var(--row-h))` }}
               >
                 {item.previewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element

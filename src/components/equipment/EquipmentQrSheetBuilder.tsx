@@ -72,7 +72,7 @@ function CollapsibleSetupSection({
     >
       <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-3 py-2.5 transition-colors hover:bg-accent-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1 text-sm font-semibold text-fg">{title}</span>
-        {meta && <span className="font-meta shrink-0 text-[0.6875rem] text-fg-subtle">{meta}</span>}
+        {meta && <span className="font-meta shrink-0 text-[0.6875rem] text-fg-muted">{meta}</span>}
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0 text-fg-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="m7 10 5 5 5-5" />
         </svg>
@@ -523,12 +523,12 @@ export default function EquipmentQrSheetBuilder({
                       <span className="mt-0.5 block text-xs leading-5 text-fg-subtle">{t("includeNameHint")}</span>
                     </span>
                   </label>
-                  <div className={`mt-3 border-t border-border pt-3 ${includeName ? "" : "opacity-50"}`}>
+                  <div className="mt-3 border-t border-border pt-3">
                     <div className="flex items-center justify-between gap-3">
                       <label htmlFor="qr-label-name-text-size" className="text-xs font-semibold text-fg-muted">{t("nameTextSize")}</label>
-                      <output htmlFor="qr-label-name-text-size" className="font-meta text-xs text-fg-subtle">{t("textSizeValue", { size: nameTextSizeInput || "—" })}</output>
+                      <output htmlFor="qr-label-name-text-size" className="font-meta text-xs text-fg-muted">{t("textSizeValue", { size: nameTextSizeInput || "—" })}</output>
                     </div>
-                    <input id="qr-label-name-text-size" type="range" min={QR_LABEL_MIN_TEXT_SIZE_PT} max={QR_LABEL_MAX_TEXT_SIZE_PT} step="1" value={nameTextSizeInput} disabled={!includeName} onChange={(event) => setNameTextSizeInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed" />
+                    <input id="qr-label-name-text-size" type="range" min={QR_LABEL_MIN_TEXT_SIZE_PT} max={QR_LABEL_MAX_TEXT_SIZE_PT} step="1" value={nameTextSizeInput} disabled={!includeName} onChange={(event) => setNameTextSizeInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50" />
                   </div>
                   <label className="mt-3 flex min-h-12 cursor-pointer items-start gap-3 border-t border-border pt-3">
                     <input type="checkbox" checked={includeUid} onChange={(event) => setIncludeUid(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />
@@ -537,15 +537,15 @@ export default function EquipmentQrSheetBuilder({
                       <span className="mt-0.5 block text-xs leading-5 text-fg-subtle">{t("includeUidHint")}</span>
                     </span>
                   </label>
-                  <div className={`mt-3 border-t border-border pt-3 ${includeUid ? "" : "opacity-50"}`}>
+                  <div className="mt-3 border-t border-border pt-3">
                     <div className="flex items-center justify-between gap-3">
                       <label htmlFor="qr-label-uid-text-size" className="text-xs font-semibold text-fg-muted">{t("uidTextSize")}</label>
-                      <output htmlFor="qr-label-uid-text-size" className="font-meta text-xs text-fg-subtle">{t("textSizeValue", { size: uidTextSizeInput || "—" })}</output>
+                      <output htmlFor="qr-label-uid-text-size" className="font-meta text-xs text-fg-muted">{t("textSizeValue", { size: uidTextSizeInput || "—" })}</output>
                     </div>
-                    <input id="qr-label-uid-text-size" type="range" min={QR_LABEL_MIN_TEXT_SIZE_PT} max={QR_LABEL_MAX_TEXT_SIZE_PT} step="1" value={uidTextSizeInput} disabled={!includeUid} onChange={(event) => setUidTextSizeInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed" />
+                    <input id="qr-label-uid-text-size" type="range" min={QR_LABEL_MIN_TEXT_SIZE_PT} max={QR_LABEL_MAX_TEXT_SIZE_PT} step="1" value={uidTextSizeInput} disabled={!includeUid} onChange={(event) => setUidTextSizeInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50" />
                   </div>
                 </div>
-                <div className={`rounded-lg border border-border bg-surface p-3 ${logoUrl ? "" : "opacity-60"}`}>
+                <div className="rounded-lg border border-border bg-surface p-3">
                   <label className={`flex min-h-12 items-start gap-3 ${logoUrl ? "cursor-pointer" : "cursor-not-allowed"}`}>
                     <input type="checkbox" checked={includeLogo} disabled={!logoUrl} onChange={(event) => setIncludeLogo(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />
                     <span>
@@ -553,7 +553,7 @@ export default function EquipmentQrSheetBuilder({
                       <span className="mt-0.5 block text-xs leading-5 text-fg-subtle">{logoUrl ? t("includeLogoHint") : t("logoMissing")}</span>
                     </span>
                   </label>
-                  <div className={`mt-3 border-t border-border pt-3 ${includeLogo && logoUrl ? "" : "opacity-50"}`}>
+                  <div className="mt-3 border-t border-border pt-3">
                     <fieldset disabled={!includeLogo || !logoUrl}>
                       <legend className="text-xs font-semibold text-fg-muted">{t("logoPlacement")}</legend>
                       <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-control p-1">
@@ -569,9 +569,9 @@ export default function EquipmentQrSheetBuilder({
                     <div className="mt-3 border-t border-border pt-3">
                       <div className="flex items-center justify-between gap-3">
                         <label htmlFor="qr-label-logo-size" className="text-xs font-semibold text-fg-muted">{t("logoSize")}</label>
-                        <output htmlFor="qr-label-logo-size" className="font-meta text-xs text-fg-subtle">{t("logoSizeValue", { size: logoHeightInput || "—" })}</output>
+                        <output htmlFor="qr-label-logo-size" className="font-meta text-xs text-fg-muted">{t("logoSizeValue", { size: logoHeightInput || "—" })}</output>
                       </div>
-                      <input id="qr-label-logo-size" type="range" min={QR_LABEL_MIN_LOGO_HEIGHT_MM} max={layout?.logoHeightLimitMm || QR_LABEL_MAX_LOGO_HEIGHT_MM} step="0.5" value={logoHeightInput} disabled={!includeLogo || !logoUrl} onChange={(event) => setLogoHeightInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed" />
+                      <input id="qr-label-logo-size" type="range" min={QR_LABEL_MIN_LOGO_HEIGHT_MM} max={layout?.logoHeightLimitMm || QR_LABEL_MAX_LOGO_HEIGHT_MM} step="0.5" value={logoHeightInput} disabled={!includeLogo || !logoUrl} onChange={(event) => setLogoHeightInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50" />
                     </div>
                   </div>
                 </div>
@@ -597,7 +597,7 @@ export default function EquipmentQrSheetBuilder({
               <div className={`mt-3 border-t border-border pt-3 ${backgroundUrl ? "" : "opacity-50"}`}>
                 <div className="flex items-center justify-between gap-3">
                   <label htmlFor="qr-label-background-opacity" className="text-xs font-semibold text-fg-muted">{t("backgroundOpacity")}</label>
-                  <output htmlFor="qr-label-background-opacity" className="font-meta text-xs text-fg-subtle">{t("backgroundOpacityValue", { opacity: backgroundOpacityInput || "—" })}</output>
+                  <output htmlFor="qr-label-background-opacity" className="font-meta text-xs text-fg-muted">{t("backgroundOpacityValue", { opacity: backgroundOpacityInput || "—" })}</output>
                 </div>
                 <input id="qr-label-background-opacity" type="range" min="0" max="100" step="5" value={backgroundOpacityInput} disabled={!backgroundUrl} onChange={(event) => setBackgroundOpacityInput(event.target.value)} className="mt-2 h-8 w-full cursor-pointer accent-[var(--color-accent)] disabled:cursor-not-allowed" />
               </div>

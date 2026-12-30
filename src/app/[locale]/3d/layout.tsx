@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import PlatformThemeScope from "@/components/PlatformThemeScope";
 import ArchiveSite from "@/components/album3d/ArchiveSite";
-import { loadArchive, loadOwnerPalettes, loadRecentAlbums } from "@/lib/archive3d";
+import { loadArchive, loadOwnerPalettes } from "@/lib/archive3d";
 import { getCurrentUser } from "@/lib/auth";
 import { ownerName } from "@/lib/owner";
 
@@ -24,8 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ThreeDLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
   const [{ files, columns, recent }, palettes, user] = await Promise.all([
-    // The recently updated albums eject from the field, so it always holds them.
-    loadRecentAlbums(locale).then(async (recent) => ({ ...(await loadArchive(locale, recent.map((album) => album.id))), recent })),
+    loadArchive(locale),
     loadOwnerPalettes(),
     getCurrentUser()
   ]);

@@ -32,10 +32,8 @@
 
 /*
  * Motion tokens, from RhineLabUI (https://github.com/LBEILC/RhineLabUI, MIT,
- * src/ui-transitions.ts): what arrives eases out over 300 ms, what leaves
- * eases in over 200 ms, markers glide in 180 ms and feedback colours change
- * in 220 ms. Tailwind's own `transition`, `ease-out` and `ease-in` utilities
- * use the same curves, so the classic site moves like the new one.
+ * src/ui-transitions.ts). Keep content transitions shorter than independent
+ * surfaces. Match --motion-exit to the unmount delay in usePresence.
  */
 @theme {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -45,8 +43,9 @@
 }
 
 :root {
-  --motion-enter: 300ms;
-  --motion-exit: 200ms;
+  --motion-page: 180ms;
+  --motion-enter: 220ms;
+  --motion-exit: 150ms;
   --motion-marker: 180ms;
   --motion-feedback: 220ms;
 }
@@ -492,12 +491,12 @@ main {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) :is(button, a[role="button"]):active {
-    transform: scale(0.97);
+  :root:not([data-motion="reduced"]) :is(button, a[role="button"]):not(:disabled, [data-no-press]):active {
+    scale: 0.98;
   }
 }
-:root[data-motion="full"] :is(button, a[role="button"]):active {
-  transform: scale(0.97);
+:root[data-motion="full"] :is(button, a[role="button"]):not(:disabled, [data-no-press]):active {
+  scale: 0.98;
 }
 
 /* Native date controls need the browser's dark glyph palette. */
@@ -528,15 +527,8 @@ main {
   :root:not([data-motion="full"]) *::before,
   :root:not([data-motion="full"]) *::after {
     scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-
-  :root:not([data-motion="full"]) :is(a:hover, button:active, a:hover img) {
-    transform: none !important;
-    translate: none !important;
-    scale: none !important;
+    animation: none !important;
+    transition: none !important;
   }
 }
 /* The new site's Motion setting at Reduced stops the page as it stops the
@@ -548,11 +540,6 @@ main {
   animation: none !important;
   transition: none !important;
 }
-:root[data-motion="reduced"] :is(a:hover, button:active, a:hover img) {
-  transform: none !important;
-  translate: none !important;
-  scale: none !important;
-}
 
 /* A theme change cross-fades the page (see crossFade in src/lib/motion.ts). */
 ::view-transition-old(root),
@@ -561,12 +548,26 @@ main {
   animation-timing-function: var(--ease-out);
 }
 
-/*
- * Dialogs and the management drawer move as the new site's surfaces do
- * (RhineLabUI): in over 300 ms easing out, the dialog rising 12 px and the
- * drawer sliding in from its edge, and out over 200 ms easing in, the dialog
- * sinking 8 px (see usePresence, which keeps them for the way out).
- */
+/* Page content can contain fixed controls. An opacity-only arrival keeps
+   their containing block, focus and scroll restoration unchanged. */
+.ui-page-content > :first-child,
+.ui-page-enter {
+  animation: page-enter var(--motion-page) var(--ease-out);
+}
+@keyframes page-enter {
+  from { opacity: 0.72; }
+}
+
+/* Keep destinations visible below the sticky site header. The immersive
+   schedule scrolls inside a panel with its own header clearance. */
+[data-booking-step], [data-booking-alert], [data-frame] {
+  scroll-margin-block-start: 5.5rem;
+}
+.album3d :is([data-booking-step], [data-booking-alert]) {
+  scroll-margin-block-start: 0.75rem;
+}
+
+/* Drawers and dialogs share their exit duration with usePresence. */
 .dialog-overlay {
   animation: surface-fade-in var(--motion-enter) var(--ease-out) backwards;
 }
@@ -599,7 +600,7 @@ main {
 @keyframes surface-rise {
   from {
     opacity: 0;
-    translate: 0 12px;
+    translate: 0 8px;
   }
 }
 @keyframes surface-sink {
@@ -621,8 +622,8 @@ main {
 
 /*
  * The 3D creators' phone boards move as RhineLabUI's surfaces do
- * (https://github.com/LBEILC/RhineLabUI, MIT): a sheet rises in over 300 ms,
- * fading in over a 12 px rise and easing out, with its content a beat
+ * (https://github.com/LBEILC/RhineLabUI, MIT). The sheet rises and fades
+ * in together, with its content a beat
  * behind, and the tool bar's marker glides between tools in 180 ms. They
  * live here rather than in a module so the boards, loaded only on phones,
  * bring no stylesheet of their own. The site's Motion setting stops them
@@ -632,12 +633,12 @@ main {
   animation: phone-rise var(--motion-enter) var(--ease-out) backwards;
 }
 .phone-rise-late {
-  animation: phone-rise var(--motion-enter) var(--ease-out) 60ms backwards;
+  animation: phone-rise var(--motion-enter) var(--ease-out) 32ms backwards;
 }
 @keyframes phone-rise {
   from {
     opacity: 0;
-    translate: 0 12px;
+    translate: 0 8px;
   }
 }
 .phone-marker {

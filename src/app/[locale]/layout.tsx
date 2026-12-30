@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { NextIntlClientProvider, hasLocale } from "next-intl";
-import {
-  getMessages,
-  getTranslations,
-  setRequestLocale
-} from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import { getPublicMessages } from "@/i18n/clientMessages";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
 
@@ -43,7 +40,7 @@ export default async function LocaleLayout({
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
-  const messages = await getMessages();
+  const messages = await getPublicMessages();
   const t = await getTranslations("common");
 
   return (

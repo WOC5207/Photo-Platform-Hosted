@@ -48,7 +48,7 @@
 .shade::before,
 .shade::after {
   content: "";
-  transition: opacity 0.7s var(--ease-out);
+  transition: opacity 280ms var(--ease-out);
 }
 .shade::before {
   background:
@@ -101,7 +101,54 @@
   opacity: 1;
 }
 
+/* Keep all utilities inside the safe area, even when the Back button is visible. */
+.header {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+@media (min-width: 1100px) and (min-aspect-ratio: 105/100) {
+  .header {
+    padding-top: max(2.25rem, env(safe-area-inset-top));
+  }
+}
+@media (max-width: 359px) {
+  .root .header {
+    padding-inline: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+}
+
 /* ------------------------------------------------------------------ menus -- */
+
+.gameMenu:has([aria-current])::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto auto 0;
+  width: 3px;
+  height: 36px;
+  background: currentColor;
+  pointer-events: none;
+  transform: translate(var(--marker-x, -10px), var(--marker-y, 0px));
+  transition: transform var(--motion-marker) var(--ease-out);
+}
+@media (max-width: 639px), (max-height: 500px) {
+  .gameMenu > li > button {
+    padding-left: 12px;
+  }
+  .gameMenu > li > button > span:first-child {
+    gap: 8px;
+  }
+  .gameMenu > li > button > span:first-child > span:first-child {
+    width: 1.375rem;
+  }
+  .gameMenu > li > button > span:first-child > span:nth-child(2) > span:first-child {
+    font-size: 1rem;
+    letter-spacing: 0;
+  }
+  .gameMenu > li > button > span:first-child > span:nth-child(2) > span:nth-child(2) {
+    letter-spacing: 0.07em;
+    line-height: 1.4;
+  }
+}
 
 /* Title, photographer select and one photographer's menu sit left of the
    field, which the engine's overview pose pulls back and shifts right. */
@@ -124,17 +171,24 @@
   left: var(--edge);
   bottom: 3.75rem;
 }
-/* The home screen's list of the albums ejected from the field, shown only
-   while a keyboard is in it: at the bottom right of wide screens, under the
-   header on phones (see the portrait rules below). */
+/* Miniature contact sheet. Reserve the complete frame while images decode. */
 .recent {
   position: absolute;
   right: var(--edge);
   bottom: 3.75rem;
-  max-width: 22rem;
-  padding: 0.625rem 0.75rem;
-  border-top: 4px solid var(--rule);
-  background: color-mix(in srgb, var(--color-page) 86%, transparent);
+  width: min(43%, 36rem);
+  padding: 0.75rem;
+  background: color-mix(in srgb, var(--color-page) 94%, transparent);
+  border-top: 2px solid var(--rule);
+}
+.recent li {
+  flex: 0 0 max(44px, calc((100% - 2.25rem) / 7));
+  aspect-ratio: 1;
+  scroll-snap-align: start;
+}
+.recent ol {
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
 }
 
 /* The schedule's Next button, over the board's tray at its right end. */
@@ -370,7 +424,7 @@
   display: inline-block;
 }
 .rollIn {
-  animation: roll-in 460ms var(--ease-out);
+  animation: roll-in 200ms var(--ease-out);
 }
 /* The old value, on top of the new one and out of the layout. */
 .rollOut {
@@ -379,7 +433,7 @@
   width: 100%;
   opacity: 0;
   pointer-events: none;
-  animation: roll-out 460ms var(--ease-out);
+  animation: roll-out 200ms var(--ease-out);
 }
 @keyframes roll-in {
   from {
@@ -399,46 +453,35 @@
 }
 
 /* -------------------------------------------------------- screen panels -- */
-/* A screen's panel arrives with the scene's wipe and leaves before the next
-   page is asked for: RhineLabUI's surfaces take 300 ms in (easing out) and
-   200 ms out (easing in). Panels whose parts are placed against the page
-   only fade, so nothing under them shifts; the menu panels also rise. */
-.root :global(#main-content) {
-  animation: panel-fade var(--motion-enter) var(--ease-out) 90ms backwards;
+/* The old panel stays readable during a request. New content is usable
+   from its first frame, independent of network and WebGL rendering speed. */
+.root :global(#main-content),
+.root .menuHint {
+  animation: panel-fade var(--motion-page) var(--ease-out);
 }
 .root :global(#main-content).menuPanel {
   animation-name: panel-rise;
 }
-.root .menuHint {
-  animation: panel-fade var(--motion-enter) var(--ease-out) 140ms backwards;
-}
-/* An album's details come in with the camera (see the engine's hud option). */
-.root :global(#main-content[data-follow="detail"]) {
-  animation: none;
-  opacity: clamp(0, calc((var(--detail, 1) - 0.4) * 1.67), 1);
-}
-.root[data-leaving="true"] :global(#main-content),
-.root[data-leaving="true"] .menuHint {
-  animation: none;
-  opacity: 0;
-  transition:
-    opacity var(--motion-exit) var(--ease-in),
-    translate var(--motion-exit) var(--ease-in);
-}
-/* The menu panels rose 12px in; they sink 8px as they leave. */
-.root[data-leaving="true"] :global(#main-content).menuPanel {
-  translate: 0 8px;
-}
 @keyframes panel-fade {
-  from {
-    opacity: 0;
-  }
+  from { opacity: 0.65; }
 }
 @keyframes panel-rise {
-  from {
-    opacity: 0;
-    translate: 0 12px;
-  }
+  from { opacity: 0.65; translate: 0 6px; }
+}
+.routePending {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--color-accent);
+  z-index: 40;
+  pointer-events: none;
+  transform-origin: left;
+  animation: pending 1.6s var(--ease-out) 120ms both;
+}
+@keyframes pending {
+  from { transform: scaleX(0); opacity: 0; }
+  15% { opacity: 1; }
+  to { transform: scaleX(0.9); }
 }
 
 /* --------------------------------------------- compact and portrait -- */
@@ -565,7 +608,7 @@
       color-mix(in srgb, var(--color-page) 45%, transparent),
       transparent 22%,
       transparent 36%,
-      color-mix(in srgb, var(--color-page) 86%, transparent) 52%,
+      color-mix(in srgb, var(--color-page) 90%, transparent) 47%,
       var(--color-page) 70%
     );
   }
@@ -592,7 +635,28 @@
     bottom: auto;
     left: var(--edge);
     max-width: none;
-    padding: 0.375rem 0.5rem;
+    width: auto;
+    padding: 0.375rem 0;
+    background: transparent;
+    border: none;
+  }
+  .recent li {
+    flex-basis: clamp(44px, (100% - 2.25rem) / 7, 76px);
+  }
+  .home:has(+ .recent) {
+    max-height: calc(100dvh - clamp(204px, 16vw + 144px, 240px));
+  }
+  .home h1 {
+    font-size: clamp(1.875rem, 9.75vw, 3.5rem);
+  }
+  .home > p:first-child {
+    display: none;
+  }
+  .home > ol {
+    margin-top: 1rem;
+  }
+  .home .calloutRule {
+    margin-top: 1.25rem;
   }
   .roster {
     max-height: 38dvh;
@@ -673,11 +737,6 @@
     padding: 8px var(--edge) max(28px, env(safe-area-inset-bottom));
     border-top: 0;
   }
-  /* An album's details no longer wait for the camera behind them. */
-  .root[data-backdrop]:not([data-leaving="true"]) :global(#main-content[data-follow="detail"]) {
-    animation: panel-fade var(--motion-enter) var(--ease-out) 90ms backwards;
-    opacity: 1;
-  }
   /* Under the back button. */
   .root[data-backdrop] .document {
     top: 124px;
@@ -721,14 +780,18 @@
 @media (max-height: 500px) and (max-width: 1099px) and (min-aspect-ratio: 105/100) {
   .menuPanel {
     top: 68px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     width: calc(72% - var(--edge));
+  }
+  .root:has(.home) .shade::before {
+    background: linear-gradient(90deg, var(--color-page), color-mix(in srgb, var(--color-page) 85%, transparent) 64%, transparent 86%);
   }
   /* Three rows still fit; a longer menu, like the title's, splits in two. */
   .menuPanel > ol:has(> li:nth-child(4)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   /* The numbers give way to the labels in the narrower columns. */
-  .menuPanel > ol:has(> li:nth-child(4)) > li > button > span:first-child {
+  .menuPanel > ol:has(> li:nth-child(4)) > li > button > span:first-child > span:first-child {
     display: none;
   }
   .roster {
@@ -741,6 +804,51 @@
   .recent {
     bottom: 12px;
     max-width: calc(28% - var(--edge));
+  }
+  .recent h2 + span, .home > p:first-child, .home .gameMenu button > span > span:nth-child(2) > span:nth-child(2) {
+    display: none;
+  }
+  .home .calloutRule {
+    margin-top: 0.75rem;
+  }
+  .home h1 {
+    margin-top: 4px;
+  }
+}
+
+@media (max-height: 730px) and (max-aspect-ratio: 105/100) {
+  .home .gameMenu button > span > span:nth-child(2) > span:nth-child(2) {
+    display: none;
+  }
+  .home .gameMenu > li > button {
+    min-height: 44px;
+  }
+}
+
+/* Show the contact sheets beside the menu on WebGL-free desktops. */
+@media (min-aspect-ratio: 105/100) {
+  .root[data-flat] :is(.callout, .counter, .fileNav, .columnNav, .hint, .caption, .phoneHide) {
+    display: none;
+  }
+  .root[data-flat] :is(.albumList, .menuPanel:has(.phoneGrid), .document) {
+    position: absolute;
+    inset: clamp(80px, 15%, 140px) var(--edge) 5rem;
+    width: auto;
+    max-width: 60rem;
+    margin: auto;
+    display: block;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .root[data-flat] .albumList ol {
+    grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  }
+  .root[data-flat] .phoneGrid {
+    display: block;
+  }
+  .root[data-flat] .document {
+    max-width: 36rem;
+    top: max(8rem, 20%);
   }
 }
 

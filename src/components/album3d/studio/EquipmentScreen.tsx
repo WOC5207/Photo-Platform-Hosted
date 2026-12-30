@@ -215,11 +215,11 @@ export default function EquipmentScreen({ equipment }: { equipment: StudioEquipm
                         aria-current={active ? "true" : undefined}
                         aria-expanded={active}
                         onClick={() => setFocusId(g.id)}
-                        className={`flex min-h-11 w-full items-center gap-3 py-1.5 pr-3 text-left transition-[background-color,color,padding] motion-reduce:transition-none ${
-                          active ? "bg-fg/[0.06] pl-5 text-fg" : "pl-3 text-fg-muted hover:bg-fg/[0.03] hover:text-fg"
+                        className={`flex min-h-11 w-full items-center gap-3 py-1.5 px-4 text-left transition-colors duration-150 ${
+                          active ? "bg-fg/[0.06] text-fg" : "text-fg-muted hover:bg-fg/[0.03] hover:text-fg"
                         }`}
                       >
-                        <span aria-hidden="true" className="font-meta w-6 shrink-0 text-[0.625rem] tracking-[0.14em] text-fg-subtle">
+                        <span aria-hidden="true" className="font-meta w-6 shrink-0 text-[0.625rem] tracking-[0.14em] text-fg-muted">
                           {pad(i + 1)}
                         </span>
                         <span className="min-w-0 flex-1">

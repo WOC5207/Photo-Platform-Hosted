@@ -1,17 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import CollectionFilter from "@/components/ui/CollectionFilter";
+import { photoUrls } from "@/lib/photoUrls";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { Input } from "@/components/ui/Field";
-import Button from "@/components/ui/Button";
 import PublicImage from "@/components/ui/PublicImage";
 
 export interface DirectoryOwner {
   username: string;
   name: string;
   logoUrl: string;
-  thumbUrl: string;
+  cover: { eventId: string; photoId: string } | null;
   albumCount: number;
   photoCount: number;
 }
@@ -25,79 +24,67 @@ export interface DirectoryOwner {
  */
 export default function DirectorySearch({ owners }: { owners: DirectoryOwner[] }) {
   const t = useTranslations("directory");
-  const [query, setQuery] = useState("");
-
-  const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return owners;
-    return owners.filter(
-      (o) =>
-        o.name.toLowerCase().includes(q) || o.username.toLowerCase().includes(q)
-    );
-  }, [owners, query]);
-
   return (
-    <div className="flex flex-col gap-6">
-      <label className="flex w-full max-w-md flex-col gap-1.5 text-sm font-medium text-fg-muted">
-        <span>{t("searchPlaceholder")}</span>
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("searchPlaceholder")}
-        />
-      </label>
-      <p role="status" aria-atomic="true" className="text-sm text-fg-subtle">{t("searchResults", { count: matches.length })}</p>
-
-      {matches.length === 0 ? (
-        <div className="ui-panel flex flex-col items-center gap-4 px-6 py-12 text-center">
-          <p className="text-fg-muted">{t("noMatches")}</p>
-          <Button onClick={() => setQuery("")}>{t("clearSearch")}</Button>
-        </div>
-      ) : (
+    <CollectionFilter
+      items={owners}
+      text={(o) => `${o.name} @${o.username}`}
+      placeholder={t("searchPlaceholder")}
+      status={(count) => t("searchResults", { count })}
+      empty={t("noMatches")}
+    >
+      {(matches) => (
         <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {matches.map((o, index) => (
-            <li key={o.username}>
-              <Link
-                href={`/u/${o.username}`}
-                className="group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface transition-[border-color,background-color,transform] hover:-translate-y-0.5 hover:border-accent/30 hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-              >
-                <div className="aspect-[3/2] w-full overflow-hidden bg-fg/5">
-                  {o.thumbUrl && (
-                    <PublicImage
-                      src={o.thumbUrl}
-                      alt=""
-                      priority={index < 3}
-                      className="ui-image-frame h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.025]"
-                    />
-                  )}
-                </div>
-                <div className="flex flex-1 items-center gap-3 p-4">
-                  <span className="font-meta text-[0.625rem] font-semibold tracking-[0.14em] text-accent">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  {o.logoUrl && (
-                    <PublicImage
-                      src={o.logoUrl}
-                      alt=""
-                      width={36}
-                      height={36}
-                      className="ui-image-frame h-9 w-9 shrink-0 rounded-md object-cover"
-                    />
-                  )}
-                  <div className="flex min-w-0 flex-col">
-                    <span className="font-semibold [overflow-wrap:anywhere]">{o.name}</span>
-                    <span className="text-xs text-fg-subtle">
-                      {t("albums", { count: o.albumCount })} ·{" "}
-                      {t("photos", { count: o.photoCount })}
-                    </span>
+          {matches.map((o, index) => {
+            const cover = o.cover && photoUrls(o.cover.eventId, o.cover.photoId);
+            return (
+              <li key={o.username} className="min-w-0">
+                <Link
+                  href={`/u/${o.username}`}
+                  className="group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface transition-[border-color,background-color,translate] motion-safe:hover:-translate-y-0.5 hover:border-accent/30 hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                >
+                  <div className="aspect-[3/2] w-full overflow-hidden bg-fg/5">
+                    {cover && (
+                      <PublicImage
+                        src={cover.thumb}
+                        srcSet={`${cover.thumb} 480w, ${cover.med} 1280w`}
+                        sizes="(max-width: 639px) calc(100vw - 32px), (max-width: 1023px) 46vw, (max-width: 1280px) 31vw, 400px"
+                        alt=""
+                        priority={index === 0}
+                        className="ui-image-frame h-full w-full object-cover transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.025]"
+                      />
+                    )}
                   </div>
-                </div>
-              </Link>
-            </li>
-          ))}
+                  <div className="flex flex-1 items-center gap-3 p-4">
+                    <span className="font-meta text-[0.625rem] font-semibold tracking-[0.14em] text-accent-text">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    {o.logoUrl && (
+                      <PublicImage
+                        src={o.logoUrl}
+                        alt=""
+                        width={36}
+                        height={36}
+                        className="ui-image-frame h-9 w-9 shrink-0 rounded-md object-cover"
+                      />
+                    )}
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <div className="flex flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+                        <span className="font-semibold">{o.name}</span>
+                        {o.name !== o.username && <span className="font-meta text-xs text-fg-subtle">@{o.username}</span>}
+                      </div>
+                      <span className="text-xs text-fg-subtle">
+                        {t("albums", { count: o.albumCount })} ·{" "}
+                        {t("photos", { count: o.photoCount })}
+                      </span>
+                    </div>
+                    <span aria-hidden="true" className="text-lg text-fg-muted transition-transform motion-safe:group-hover:translate-x-1">→</span>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
-    </div>
+    </CollectionFilter>
   );
 }

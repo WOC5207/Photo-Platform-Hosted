@@ -1,3 +1,4 @@
+import { CreatorMessages } from "@/i18n/clientMessages";
 import SharepostStudioProvider from "@/components/album3d/creators/sharepost/SharepostStudio";
 
 /**
@@ -6,5 +7,9 @@ import SharepostStudioProvider from "@/components/album3d/creators/sharepost/Sha
  * draft lives in the visitor's browser, as the classic editor's does.
  */
 export default function SharepostLayout({ children }: { children: React.ReactNode }) {
-  return <SharepostStudioProvider>{children}</SharepostStudioProvider>;
+  return (
+    <CreatorMessages>
+      <SharepostStudioProvider>{children}</SharepostStudioProvider>
+    </CreatorMessages>
+  );
 }

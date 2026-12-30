@@ -20,7 +20,7 @@ import { lessMotion } from "@/lib/motion";
 /** RhineLabUI's easing out, for what arrives or settles. */
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-/** The class name for a surface that rises in (300 ms, fading in over 12 px). */
+/** The class name for a surface that rises in with the site motion tokens. */
 export const ENTER = "phone-rise";
 
 
@@ -107,7 +107,7 @@ export function usePosterMorph(posterRef: RefObject<HTMLElement | null>, size: {
     }
     poster.animate(
       [{ transform: `translate(${from.x - now.x}px, ${from.y - now.y}px) scale(${from.width / now.width}, ${from.height / now.height})` }, { transform: "none" }],
-      { duration: 300, easing: EASE_OUT }
+      { duration: 220, easing: EASE_OUT }
     );
   }, [posterRef]);
   // The poster's own size changes, and its frame's (which moves it without resizing it).
@@ -138,8 +138,8 @@ export function useStripMotion(stripRef: RefObject<HTMLElement | null>, keys: st
     if (!was || lessMotion()) return;
     for (const item of items) {
       const from = was.get(item.dataset.motionKey ?? "");
-      if (from === undefined) item.animate([{ opacity: 0, translate: "0 12px" }, { opacity: 1, translate: "0 0" }], { duration: 300, easing: EASE_OUT });
-      else if (from !== item.offsetLeft) item.animate([{ translate: `${from - item.offsetLeft}px 0` }, { translate: "0 0" }], { duration: 300, easing: EASE_OUT });
+      if (from === undefined) item.animate([{ opacity: 0.5, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 220, easing: EASE_OUT });
+      else if (from !== item.offsetLeft) item.animate([{ translate: `${from - item.offsetLeft}px 0` }, { translate: "0 0" }], { duration: 220, easing: EASE_OUT });
     }
   }, [stripRef, keys, shown]);
 }

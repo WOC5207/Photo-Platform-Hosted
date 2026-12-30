@@ -1,4 +1,5 @@
 import type {
+  Ref,
   InputHTMLAttributes,
   ReactElement,
   TextareaHTMLAttributes
@@ -58,7 +59,7 @@ export function Field({
 export function Input({
   className = "",
   ...props
-}: InputHTMLAttributes<HTMLInputElement>) {
+}: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input className={`${controlClasses} ${className}`} {...props} />;
 }
 

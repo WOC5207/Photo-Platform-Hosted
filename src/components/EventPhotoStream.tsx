@@ -120,11 +120,11 @@ export default function EventPhotoStream({
 
   return (
     <div className="flex flex-col gap-10" aria-busy={status === "loading"}>
-      {events.map((event) => (
+      {events.map((event, eventIndex) => (
         <section key={event.slug} className="flex flex-col gap-3">
           <Link
             href={`${basePath}/gallery/${event.slug}`}
-            className="group flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+            className="group flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 [overflow-wrap:anywhere]"
           >
             <h3 className="text-xl font-semibold group-hover:underline">
               {event.title}
@@ -149,7 +149,7 @@ export default function EventPhotoStream({
           */}
           <ul
             data-layout={collage ? "collage" : "grid"}
-            className={`flex flex-wrap gap-1 [--row-h:140px] sm:[--row-h:190px] lg:[--row-h:230px] ${
+            className={`flex flex-wrap gap-1 [--row-h:clamp(76px,calc((100vw_-_72px)/3.25),140px)] sm:[--row-h:190px] lg:[--row-h:230px] ${
               collage
                 ? "items-start after:grow-[999] after:content-['']"
                 : ""
@@ -171,13 +171,15 @@ export default function EventPhotoStream({
                 <li
                   key={photo.id}
                   data-home-weight={photo.homeWeight}
-                  className="overflow-hidden rounded-md"
+                  className="min-w-0 overflow-hidden rounded-md bg-control"
                   style={{
-                    flexGrow: ar * weightScale,
+                    // Grow factors below 1 leave a strip of unused space in
+                    // rows with a single portrait. Preserve the relative weights.
+                    flexGrow: ar * weightScale * 10,
+                    aspectRatio: String(ar),
                     flexBasis: `calc(${ar * weightScale} * var(--row-h))`,
                     ...(collage
                       ? {
-                          aspectRatio: String(ar),
                           maxWidth: `calc(${ar * 2} * var(--row-h))`
                         }
                       : null)
@@ -186,12 +188,13 @@ export default function EventPhotoStream({
                   <Link
                     href={`${basePath}/gallery/${event.slug}?photo=${encodeURIComponent(photo.id)}`}
                     aria-label={linkLabel}
+                    prefetch={false}
                     className="group relative block h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                   >
                     <PublicImage
                       src={photo.url}
                       alt={photo.alt || fallbackLabel}
-                      loading="lazy"
+                      priority={eventIndex === 0 && index === 0}
                       width={photo.width}
                       height={photo.height}
                       className={`block h-full w-full ${

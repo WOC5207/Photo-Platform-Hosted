@@ -517,7 +517,7 @@ export function createDeck(context: {
       floorMaterial.map?.dispose();
       floorMaterial.dispose();
       floor.geometry.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

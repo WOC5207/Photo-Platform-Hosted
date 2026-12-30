@@ -1,5 +1,6 @@
 "use client";
 
+import { lessMotion } from "@/lib/motion";
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
@@ -588,7 +589,11 @@ export default function SharingPosterEditor({
     if (!isTextEntry(target) || !window.matchMedia("(max-width: 1023px)").matches) return;
     setTyping(true);
     // Wait for the preview to shrink before measuring where the field is.
-    window.setTimeout(() => target.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+    requestAnimationFrame(() => {
+      if (target === document.activeElement) {
+        target.scrollIntoView({ block: "center", behavior: lessMotion() ? "instant" : "smooth" });
+      }
+    });
   };
   const handleFieldBlur = (event: FocusEvent<HTMLElement>) => {
     if (!isTextEntry(event.relatedTarget)) setTyping(false);

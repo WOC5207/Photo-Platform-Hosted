@@ -66,6 +66,8 @@
     "copyError": "复制失败，请选择上方联系信息手动复制。"
   },
   "eventWorkspace": {
+    "recentEvent": "最近编辑",
+    "pendingUpload": "待完成的上传",
     "listTitle": "活动",
     "listDescription": "从拍摄准备到照片交付，在一个活动工作区管理相册、预约页面、已预约时段和器材。",
     "newEvent": "新建活动",
@@ -187,6 +189,8 @@
     "label": "语言"
   },
   "home": {
+    "searchError": "搜索暂时不可用，请重试。",
+    "retrySearch": "重试",
     "emptyPortfolioTitle": "作品集仍在准备中",
     "emptyPortfolioOwnerHint": "创建并发布第一个相册，即可向访客展示此页面。",
     "emptyPortfolioVisitorHint": "这位摄影师尚未发布相册。",
@@ -809,6 +813,7 @@
     "homeWeightOption": "权重 {weight}",
     "homeWeightLargest": "{weight} — 最大",
     "saveHomeWeight": "保存首页大小",
+    "photoPreviewAlt": "第 {number} 张照片预览",
     "photoSectionAttribution": "{term}与说明",
     "photoCreditCount": "{count} 条署名",
     "photoNoCredits": "无署名",
@@ -1227,6 +1232,9 @@
     "accountsLink": "账号"
   },
   "gallery": {
+    "filter": "输入相册名、地点或日期",
+    "results": "{count} 本相册",
+    "noMatches": "没有匹配的相册。",
     "paginationLabel": "相册分页",
     "previousPage": "上一页",
     "nextPage": "下一页",
@@ -1649,6 +1657,9 @@
     }
   },
   "directory": {
+    "cosplanShort": "Cosplan 海报",
+    "sharingPosterShort": "分享海报",
+    "tools": "海报工具",
     "title": "摄影师",
     "subtitle": "浏览本站的摄影师。",
     "searchPlaceholder": "搜索摄影师…",
@@ -2204,6 +2215,11 @@
     "hintOpen": "读取",
     "hintTouch": "滑动浏览 · 轻点升起的卡片即可读取",
     "announce": "{owner} 的《{title}》，第 {current} / {total} 个相册",
+    "allPhotographers": "全部摄影师",
+    "resetFilters": "重置筛选",
+    "loadFailed": "照片加载失败。",
+    "retryPhoto": "重新加载",
+    "toggleControls": "显示或隐藏照片工具栏",
     "indexDirectory": "Pinhaoshe / 档案目录",
     "indexSubtitle": "检索全部相册",
     "close": "关闭",
@@ -2232,11 +2248,10 @@
     "slowNotice": "本网站在这台设备上运行较慢。",
     "slowKeep": "继续使用",
     "slowMotionNotice": "3D 网站在这台设备上运行较慢，减少动效可能会更流畅。",
-    "deviceMotionNotice": "你的设备设置了减少动态效果。3D 网站默认使用完整动效，需要的话可以减少。",
     "reduceMotion": "减少动效",
     "keepFullMotion": "保留完整动效",
     "lostTitle": "互动画面已停止运行",
-    "unsupportedHint": "以下是同一份档案的列表。",
+    "unsupportedHint": "360° 视图需要 WebGL，仍可在经典版相册中查看全部照片。",
     "empty": "还没有相册。",
     "emptyHint": "摄影师发布相册后，就会出现在这里。",
     "dragToInspect": "拖动查看",

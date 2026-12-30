@@ -6,7 +6,12 @@ import type { ArchiveColumn, ArchiveFile } from "@/components/album3d/types";
  * scene (scripts/test-archive-field.ts).
  */
 
-export type Archive = { files: ArchiveFile[]; columns: ArchiveColumn[] };
+// Only ship ids and geometry across the server boundary. Each of the four
+// rendition URLs repeats both ids, up to 12 times per album for 160 albums.
+export type ArchiveFileData = Omit<ArchiveFile, "prints"> & {
+  prints: { id: string; width: number; height: number }[];
+};
+export type Archive = { files: ArchiveFileData[]; columns: ArchiveColumn[] };
 
 /**
  * Which albums take the field's `max` places, from candidates in directory
