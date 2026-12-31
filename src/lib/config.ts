@@ -132,6 +132,9 @@ export const config = {
   /** Boot-time subject-detection backfill; on unless set to "false" or "0". */
   subjectDetectionSweep: () =>
     !["false", "0"].includes((process.env.SUBJECT_DETECTION_SWEEP ?? "").trim().toLowerCase()),
+  /** Boot-time redo of older photos' web renditions; on unless set to "false" or "0". */
+  renditionSweep: () =>
+    !["false", "0"].includes((process.env.RENDITION_SWEEP ?? "").trim().toLowerCase()),
   uploadMaxBytes: () =>
     Math.floor(positiveMb("UPLOAD_MAX_MB", DEFAULT_UPLOAD_MAX_MB) * 1024 * 1024),
   pendingMaxBytes: () =>

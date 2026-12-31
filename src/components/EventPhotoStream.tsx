@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
 import PhotoCreditOverlay from "@/components/PhotoCreditOverlay";
 import PublicImage from "@/components/ui/PublicImage";
+import { placeholderStyle } from "@/lib/photoSources";
 import { homePhotoWeightScale } from "@/lib/homePhotoWeight";
 import type {
   HomePhotoStreamPage,
@@ -194,6 +195,7 @@ export default function EventPhotoStream({
                       loading="lazy"
                       width={photo.width}
                       height={photo.height}
+                      style={placeholderStyle(photo.placeholder, photo.width, photo.height)}
                       className={`block h-full w-full ${
                         collage ? "object-contain" : "object-cover"
                       } transition-opacity duration-150 group-hover:opacity-90`}

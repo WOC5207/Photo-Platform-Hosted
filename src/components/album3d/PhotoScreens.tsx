@@ -8,6 +8,7 @@ import { screenPath } from "@/lib/siteMode";
 import { Rolling, pad } from "./hud";
 import styles from "./ArchiveSite.module.css";
 import { photoRect, type AlbumPhotos, type ArchiveFile } from "./types";
+import { largeSrcSet, placeholderStyle } from "@/lib/photoSources";
 
 const metaLabel = "font-meta text-[0.625rem] uppercase tracking-[0.16em] text-fg-subtle";
 const square = "grid h-11 w-11 shrink-0 place-items-center text-2xl transition hover:bg-accent-surface disabled:opacity-30";
@@ -100,6 +101,7 @@ export function TableScreen({
                             src={photo.thumb}
                             width={photo.width}
                             height={photo.height}
+                            style={placeholderStyle(photo.placeholder, photo.width, photo.height)}
                             alt={photo.caption || t("printCount", { current: i + 1, total })}
                             loading="lazy"
                             decoding="async"
@@ -125,6 +127,7 @@ export function TableScreen({
                         src={photo.med}
                         width={photo.width}
                         height={photo.height}
+                        style={placeholderStyle(photo.placeholder, photo.width, photo.height)}
                         alt={photo.caption || t("printCount", { current: i + 1, total })}
                         loading="lazy"
                         decoding="async"
@@ -382,7 +385,7 @@ export function PhotoScreen({
               <img
                 key={`under-${under.id}`}
                 src={under.med}
-                srcSet={`${under.med} 1280w, ${under.full} 2560w`}
+                srcSet={largeSrcSet(under)}
                 sizes="100vw"
                 alt=""
                 aria-hidden="true"
@@ -393,7 +396,7 @@ export function PhotoScreen({
             <img
               key={photo.id}
               src={photo.med}
-              srcSet={`${photo.med} 1280w, ${photo.full} 2560w`}
+              srcSet={largeSrcSet(photo)}
               sizes="100vw"
               alt={photo.caption || file.title}
               decoding="async"
@@ -459,7 +462,7 @@ export function PhotoScreen({
             <img
               key={`under-${under.id}`}
               src={under.med}
-              srcSet={`${under.med} 1280w, ${under.full} 2560w`}
+              srcSet={largeSrcSet(under)}
               sizes="64vw"
               alt=""
               aria-hidden="true"
@@ -470,7 +473,7 @@ export function PhotoScreen({
           <img
             key={photo.id}
             src={photo.med}
-            srcSet={`${photo.med} 1280w, ${photo.full} 2560w`}
+            srcSet={largeSrcSet(photo)}
             sizes="64vw"
             alt={photo.caption || file.title}
             decoding="async"

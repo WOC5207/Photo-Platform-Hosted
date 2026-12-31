@@ -5,6 +5,7 @@ import { promises as fs } from "fs";
 import sharp from "sharp";
 import exifReader from "exif-reader";
 import { config } from "./config";
+import { requestImagePurge } from "./cdnCache";
 import {
   SUBJECT_DETECTION_VERSION,
   detectSubjectFromFile,
@@ -110,13 +111,39 @@ export function resolveUploadExtension(file: {
 // wizard's album preview, the light table, the photo pickers) wide photos
 // were stretched on 3x phone screens while portrait ones stayed sharp. Its
 // long side is capped so a panorama's thumbnail stays a thumbnail.
+//
+// The -xl size is for 4K and Retina screens, where a full-screen photo at
+// 2560 px was being stretched. It is only written for photos wider than
+// 2560 px; anything narrower would just be a second copy of -full.
 const SIZES = [
   { suffix: "thumb", width: 480, shortEdge: 480, maxEdge: 1440, quality: 70 },
   { suffix: "med", width: 1280, quality: 80 },
-  { suffix: "full", width: 2560, quality: 85 }
+  { suffix: "full", width: 2560, quality: 85 },
+  { suffix: "xl", width: 3840, quality: 82, minSourceWidth: 2561 }
 ] as const;
 
 type RenditionSize = (typeof SIZES)[number];
+
+/**
+ * The generation of renditions written by this code, stored on Photo as
+ * renditionVersion. 2: the -xl size, the blurred placeholder, and WebP's
+ * sharper chroma subsampling, which keeps saturated edges (red costumes,
+ * neon, hair colour) crisp instead of smearing them. Older photos are redone
+ * by the boot-time sweep in renditionWorker.ts.
+ */
+export const RENDITION_VERSION = 2;
+
+/** The widest rendition below -xl; a photo wider than this gets an -xl. */
+const FULL_WIDTH = 2560;
+
+/** Whether a photo has an -xl rendition, from its row. */
+export function hasXlRendition(photo: { width: number; renditionVersion?: number | null }): boolean {
+  return (photo.renditionVersion ?? 1) >= 2 && photo.width > FULL_WIDTH;
+}
+
+// libvips' "smart" (sharp YUV) chroma subsampling: about half again the
+// encoding time of the default, which the server now has to spare.
+const RENDITION_WEBP = { smartSubsample: true } as const;
 
 /** The width a rendition is resized to, for a source of this (upright) size. */
 function renditionWidth(size: RenditionSize, width: number, height: number): number {
@@ -183,7 +210,7 @@ export interface ProcessedUpload {
   height: number;
   origFilename: string;
   exif: PhotoExif;
-  /** Total bytes written: the original plus all three renditions. */
+  /** Total bytes written: the original plus every rendition. */
   bytes: number;
 }
 
@@ -315,22 +342,77 @@ async function writeRenditionSizes(
   const height = (swapped ? meta.width : meta.height) ?? 0;
   // Sequential processing keeps peak memory predictable on NAS hardware.
   for (const size of sizes) {
-    const out = await imagePipeline(input)
-      .rotate()
-      .resize({ width: renditionWidth(size, width, height), withoutEnlargement: true })
-      .webp({ quality: size.quality })
-      .toFile(path.join(dir, `${photoId}-${size.suffix}.webp`));
-    bytes += out.size;
+    const file = path.join(dir, `${photoId}-${size.suffix}.webp`);
+    if ("minSourceWidth" in size && width < size.minSourceWidth) {
+      // Too narrow for this size; drop one a wider earlier master left.
+      await fs.rm(file, { force: true });
+      continue;
+    }
+    // Written beside the live file and renamed over it, so a visitor never
+    // receives a half-written image while a photo is being redone.
+    const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+    try {
+      const out = await imagePipeline(input)
+        .rotate()
+        .resize({ width: renditionWidth(size, width, height), withoutEnlargement: true })
+        .webp({ quality: size.quality, ...RENDITION_WEBP })
+        .toFile(temp);
+      await fs.rename(temp, file);
+      bytes += out.size;
+    } catch (error) {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
   return bytes;
+}
+
+/**
+ * The blurred stand-in shown while a photo loads: the -med rendition shrunk
+ * to 20 px on its long side, as base64 WebP (typically 150 to 300 characters).
+ * Best-effort; a photo without one simply loads as before.
+ */
+async function makePlaceholder(dir: string, photoId: string): Promise<string | null> {
+  try {
+    const tiny = await imagePipeline(path.join(dir, `${photoId}-med.webp`))
+      .resize(20, 20, { fit: "inside" })
+      .webp({ quality: 50 })
+      .toBuffer();
+    return tiny.toString("base64");
+  } catch (error) {
+    console.error("Placeholder generation failed:", error);
+    return null;
+  }
 }
 
 async function writeRenditions(
   input: ImageInput,
   dir: string,
   photoId: string
-): Promise<number> {
-  return writeRenditionSizes(input, dir, photoId, SIZES);
+): Promise<{ bytes: number; placeholder: string | null }> {
+  const bytes = await writeRenditionSizes(input, dir, photoId, SIZES);
+  return { bytes, placeholder: await makePlaceholder(dir, photoId) };
+}
+
+/**
+ * Redo a finished photo's renditions from its stored master, for the sweep
+ * that brings older photos up to RENDITION_VERSION. Returns the renditions'
+ * total bytes before and after, for the storage counters.
+ */
+export async function rerenderPhoto(
+  ownerId: string,
+  eventId: string,
+  photoId: string,
+  masterFilename: string
+): Promise<{ before: number; after: number; placeholder: string | null }> {
+  if (!masterFilename || path.basename(masterFilename) !== masterFilename) {
+    throw new Error("Invalid photo filename");
+  }
+  const dir = eventDir(ownerId, eventId);
+  const before = await sumRenditionBytes(dir, photoId);
+  const { placeholder } = await writeRenditions(path.join(dir, masterFilename), dir, photoId);
+  const after = await sumRenditionBytes(dir, photoId);
+  return { before, after, placeholder };
 }
 
 async function sumRenditionBytes(dir: string, photoId: string): Promise<number> {
@@ -462,11 +544,13 @@ export interface CompressedPendingMaster {
   origFilename: string;
   candidatePreset: CandidatePreset;
   candidateBytes: number;
-  /** Total bytes of all three renditions (thumb + med + full). */
+  /** Total bytes of every rendition (thumb, med, full and, when wide enough, xl). */
   renditionBytes: number;
   sourceBytes: number;
   /** Where the subject is, read from the fresh -med rendition. */
   subject: SubjectDetectionResult;
+  /** The blurred stand-in (base64 WebP), or null if it could not be made. */
+  placeholder: string | null;
 }
 
 /**
@@ -485,7 +569,7 @@ export async function compressPendingMaster(
   const dir = eventDir(ownerId, eventId);
   const sourcePath = path.join(dir, sourceFilename);
 
-  await writeRenditions(sourcePath, dir, photoId);
+  const { placeholder } = await writeRenditions(sourcePath, dir, photoId);
   // The -med rendition is what detection reads, so this runs once the file
   // exists and inside the caller's processing slot. A failure must not fail
   // the upload: it is stored as an attempt with no subject.
@@ -521,7 +605,8 @@ export async function compressPendingMaster(
     candidateBytes: candidate.bytes,
     renditionBytes,
     sourceBytes,
-    subject
+    subject,
+    placeholder
   };
 }
 
@@ -601,7 +686,7 @@ export async function finalizePendingMaster(
 }
 
 /**
- * Writes the original plus thumb/med/full webp renditions for a photo.
+ * Writes the original plus the webp renditions for a photo.
  * Returns the display dimensions (after EXIF orientation is applied) and the
  * shooting EXIF read from the original before it's stripped.
  */
@@ -676,6 +761,8 @@ export async function deletePhotoFiles(
   await Promise.all(
     files.map((f) => fs.rm(path.join(dir, f), { force: true }))
   );
+  // Cloudflare may still hold the photo's renditions (see cdnCache.ts).
+  requestImagePurge();
 }
 
 export async function deleteEventFiles(
@@ -683,6 +770,7 @@ export async function deleteEventFiles(
   eventId: string
 ): Promise<void> {
   await fs.rm(eventDir(ownerId, eventId), { recursive: true, force: true });
+  requestImagePurge();
 }
 
 /**
@@ -692,6 +780,7 @@ export async function deleteEventFiles(
  */
 export async function deleteUserFiles(ownerId: string): Promise<void> {
   await fs.rm(userDir(ownerId), { recursive: true, force: true });
+  requestImagePurge();
 }
 
 export async function quarantineUserFiles(ownerId: string): Promise<string | null> {
@@ -705,6 +794,7 @@ export async function quarantineUserFiles(ownerId: string): Promise<string | nul
   }
   try {
     await fs.rename(source, destination);
+    requestImagePurge();
     return destination;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -771,12 +861,21 @@ export async function sweepDownloadCopies(): Promise<void> {
   await fs.writeFile(marker, "");
 }
 
-export function photoUrls(eventId: string, photoId: string) {
+/**
+ * A photo's public URLs. Pass the row's width and renditionVersion to learn
+ * whether it has an -xl rendition; without them, or when it has none, xl is "".
+ */
+export function photoUrls(
+  eventId: string,
+  photoId: string,
+  rendition?: { width: number; renditionVersion?: number | null }
+) {
   const base = `/api/images/${eventId}/${photoId}`;
   return {
     thumb: `${base}-thumb.webp`,
     med: `${base}-med.webp`,
     full: `${base}-full.webp`,
+    xl: rendition && hasXlRendition(rendition) ? `${base}-xl.webp` : "",
     /** The full-resolution master, metadata stripped, for downloading. */
     download: `/api/images/${eventId}/download/${photoId}`
   };

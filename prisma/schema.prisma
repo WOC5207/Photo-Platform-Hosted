@@ -517,6 +517,14 @@ model Photo {
   subjectBoxWidth         Float?
   subjectBoxHeight        Float?
   subjectVersion          Int?
+  // Which generation of the web renditions is on disk (RENDITION_VERSION in
+  // src/lib/images.ts). Version 2 added the 3840 px -xl size (for photos
+  // wider than 2560 px) and the blurred placeholder; the boot-time sweep in
+  // renditionWorker.ts brings older photos up to date.
+  renditionVersion        Int               @default(1)
+  // A tiny WebP of the photo (about 20 px on its long side), base64 without
+  // the data: prefix, shown blurred while the real image loads.
+  placeholder             String?
   // Independent from uploadState: files can be fully finalized while their
   // public visibility is held for a post-publish moderation decision.
   // not_required | queued | processing | approved | review_required |
@@ -535,6 +543,7 @@ model Photo {
   @@index([eventId, pendingBatchId, sortOrder, createdAt, id])
   @@index([moderationStatus, moderationNextRetryAt])
   @@index([subjectVersion])
+  @@index([renditionVersion])
 }
 
 // A photographer-owned, browser-rendered sharing poster. Source photographs

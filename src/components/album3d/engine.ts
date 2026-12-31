@@ -79,6 +79,8 @@ export interface EnginePrint {
   med: string;
   width: number;
   height: number;
+  /** The blurred stand-in (base64 WebP), drawn until the thumbnail arrives. */
+  placeholder?: string;
 }
 
 export interface EngineFile {
@@ -747,23 +749,38 @@ export function createArchiveEngine(canvas: HTMLCanvasElement, options: EngineOp
     slotFile[slot] = index;
     slotSeen[slot] = clock;
     slotReady[slot] = false;
+    let sharp = false;
+    const draw = (image: HTMLImageElement) => {
+      // The whole cover, as the cassette holds it: nothing is cropped.
+      const x = (slot % ATLAS_COLUMNS) * cell;
+      const y = Math.floor(slot / ATLAS_COLUMNS) * cell;
+      const scale = cell / Math.max(image.naturalWidth, image.naturalHeight, 1);
+      const w = Math.max(2, Math.round(image.naturalWidth * scale));
+      const h = Math.max(2, Math.round(image.naturalHeight * scale));
+      atlasContext.imageSmoothingQuality = "high";
+      // The rest of the cell takes the cover's colours, so the softened
+      // mip levels behind the menus don't darken its edges.
+      atlasContext.drawImage(image, x, y, cell, cell);
+      atlasContext.drawImage(image, x, y, w, h);
+      slotSize[slot] = [w, h];
+      slotReady[slot] = true;
+      if (!atlasPending.includes(slot)) atlasPending.push(slot);
+      invalidate();
+    };
+    // The cover's 20 px placeholder is in the page already, so the card shows
+    // the cover's colours at once and sharpens when the thumbnail arrives.
+    if (cover.placeholder) {
+      loadImage(`data:image/webp;base64,${cover.placeholder}`)
+        .then((image) => {
+          if (!disposed && !sharp && slotFile[slot] === index) draw(image);
+        })
+        .catch(() => undefined);
+    }
     loadImage(cover.thumb)
       .then((image) => {
         if (disposed || slotFile[slot] !== index) return;
-        // The whole cover, as the cassette holds it: nothing is cropped.
-        const x = (slot % ATLAS_COLUMNS) * cell;
-        const y = Math.floor(slot / ATLAS_COLUMNS) * cell;
-        const scale = cell / Math.max(image.naturalWidth, image.naturalHeight, 1);
-        const w = Math.max(2, Math.round(image.naturalWidth * scale));
-        const h = Math.max(2, Math.round(image.naturalHeight * scale));
-        // The rest of the cell takes the cover's colours, so the softened
-        // mip levels behind the menus don't darken its edges.
-        atlasContext.drawImage(image, x, y, cell, cell);
-        atlasContext.drawImage(image, x, y, w, h);
-        slotSize[slot] = [w, h];
-        slotReady[slot] = true;
-        if (!atlasPending.includes(slot)) atlasPending.push(slot);
-        invalidate();
+        sharp = true;
+        draw(image);
       })
       .catch(() => undefined);
     return -1;

@@ -92,12 +92,14 @@ export default async function AlbumPage({
   });
 
   const photos: AlbumPhoto[] = pagePhotos.map((p) => {
-    const urls = photoUrls(event.id, p.id);
+    const urls = photoUrls(event.id, p.id, p);
     return {
       id: p.id,
       thumb: urls.thumb,
       med: urls.med,
       full: urls.full,
+      xl: urls.xl,
+      placeholder: p.placeholder,
       caption: formatCredits(p.credits),
       comment: p.comment,
       socialLinks: creditSocialLinks(p.credits),

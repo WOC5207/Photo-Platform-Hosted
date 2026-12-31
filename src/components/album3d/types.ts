@@ -23,6 +23,8 @@ export interface ArchivePrint {
   download: string;
   width: number;
   height: number;
+  /** The blurred stand-in (base64 WebP), on an album's cover print only. */
+  placeholder?: string;
 }
 
 export interface ArchiveFile {
@@ -77,6 +79,10 @@ export interface TablePhoto {
   thumb: string;
   med: string;
   full: string;
+  /** The 3840 px size, or "" when the photo has none. */
+  xl: string;
+  /** The blurred stand-in (base64 WebP) shown while it loads, if it has one. */
+  placeholder: string | null;
   width: number;
   height: number;
   caption: string;
