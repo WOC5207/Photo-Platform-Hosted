@@ -167,6 +167,7 @@ test.describe("role-aware management shell", () => {
       const origin = new URL(page.url()).origin;
       await context.clearCookies();
       await context.addCookies([
+        { name: "site_mode", value: "classic", url: origin },
         {
           name: "session",
           value: session,
