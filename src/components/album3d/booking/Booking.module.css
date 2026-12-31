@@ -42,14 +42,14 @@
     display: none;
   }
 }
-/* Rises in with the scene's wipe (the fade and its timing are ArchiveSite.module.css's). */
+/* Keep this independent of the scene. It may arrive before WebGL does. */
 .panel:global(#main-content)[data-expanded] {
   animation-name: panel-rise;
 }
 @keyframes panel-rise {
   from {
-    opacity: 0;
-    translate: 0 12px;
+    opacity: 0.65;
+    translate: 0 6px;
   }
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Screen } from "@/lib/siteMode";
 import { EditTextButton } from "./editText";
 import styles from "./ArchiveSite.module.css";
@@ -14,7 +14,7 @@ export const MENU_SCREENS: Screen["kind"][] = ["title", "settings", "login", "ph
 
 /**
  * A value that rolls when it changes: the old one leaves upward as the new
- * one arrives (460 ms), as RhineLabUI's counters and titles do. The first
+ * one arrives. The first
  * value shows as is. `layer` styles both the old and the new text.
  */
 export function Roll({ value, className = "", layer = "" }: { value: string; className?: string; layer?: string }) {
@@ -63,6 +63,16 @@ export interface MenuItem {
   run: () => void;
 }
 
+function placeRail(ol: HTMLOListElement) {
+  const button = ol.querySelector<HTMLElement>("[data-menu-item][aria-current]");
+  const item = button?.parentElement;
+  if (item && button) {
+    ol.style.setProperty("--marker-x", `${item.offsetLeft}px`);
+    ol.style.setProperty("--marker-y", `${item.offsetTop + button.offsetTop + button.offsetHeight / 2 - 18}px`);
+  }
+  return button;
+}
+
 /**
  * A game-style menu: one focused item at a time, moved with the arrow keys
  * (handled by the screen) or the pointer, confirmed with Enter or a click.
@@ -80,50 +90,42 @@ export function GameMenu({
   onFocus: (index: number) => void;
   className?: string;
 }) {
-  // One focus marker glides from item to item (180 ms), like RhineLabUI's
-  // tab underline, rather than each item fading its own in and out.
+  // A single rail tracks the active row, even in two-column landscape menus.
   const list = useRef<HTMLOListElement>(null);
-  const lastFocus = useRef(focus);
-  const [marker, setMarker] = useState<{ x: number; y: number; glide: boolean } | null>(null);
+  const pointer = useRef<number | null>(null);
   useLayoutEffect(() => {
     const ol = list.current;
     if (!ol) return;
-    const btn = ol.querySelector<HTMLElement>(`[data-menu-item="${focus}"]`);
-    if (lastFocus.current !== focus) {
-      lastFocus.current = focus;
-      btn?.scrollIntoView({ block: "nearest" });
-      if (ol.contains(document.activeElement) && document.activeElement !== btn) btn?.focus({ preventScroll: true });
-    }
-    const place = () => {
-      const item = ol.querySelector<HTMLElement>(`[data-menu-item="${focus}"]`)?.parentElement;
-      setMarker((was) => (item ? { x: item.offsetLeft, y: item.offsetTop + item.offsetHeight / 2, glide: was !== null } : null));
-    };
-    place();
-    // Labels wrap differently once fonts load or the screen turns.
-    const observer = new ResizeObserver(place);
+    const observer = new ResizeObserver(() => placeRail(ol));
     observer.observe(ol);
     return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const ol = list.current;
+    if (!ol) return;
+    const btn = placeRail(ol);
+    if (btn && pointer.current !== focus) {
+      btn.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      if (ol.contains(document.activeElement) && document.activeElement !== btn) btn.focus({ preventScroll: true });
+    }
+    pointer.current = null;
   }, [focus, items.length]);
 
   return (
-    <ol ref={list} aria-label={label} className={`relative grid grid-cols-[minmax(0,1fr)] gap-1 ${className}`}>
-      {marker && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 z-10 h-9 w-[3px] bg-fg transition-transform duration-180 ease-out motion-reduce:transition-none"
-          style={{ transform: `translate(${marker.x}px, ${marker.y - 18}px)`, transitionProperty: marker.glide ? undefined : "none" }}
-        />
-      )}
+    <ol ref={list} aria-label={label} className={`${styles.gameMenu} relative grid grid-cols-[minmax(0,1fr)] gap-1 ${className}`}>
       {items.map((item, i) => {
         const active = i === focus;
         return (
-          <Fragment key={item.key}>
-          {item.section && (
-            <li role="presentation" className={`font-meta pl-5 text-[0.625rem] uppercase tracking-[0.16em] text-fg-subtle ${i > 0 ? "mt-4 pt-3 border-t border-border" : ""}`}>
-              {item.section}
-            </li>
-          )}
-          <li className="relative flex min-w-0" onMouseEnter={() => onFocus(i)}>
+          <li key={item.key} className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto]" onPointerEnter={(e) => {
+            if (e.pointerType === "touch" || active || list.current?.matches(":focus-within")) return;
+            pointer.current = i;
+            onFocus(i);
+          }}>
+            {item.section && (
+              <span className={`col-span-full mb-1 pl-5 font-meta text-[0.625rem] uppercase tracking-[0.16em] text-fg-subtle ${i > 0 ? "mt-4 border-t border-border pt-3" : ""}`}>
+                {item.section}
+              </span>
+            )}
             <button
               type="button"
               data-menu-item={i}
@@ -142,24 +144,11 @@ export function GameMenu({
                   {pad(i + 1)}
                 </span>
                 <span className="min-w-0 flex-1">
-                  {/* The focused item shows its whole label and line; the others are cut to keep the menu short, and an item with a value beside it wraps to two lines instead of losing its end. */}
-                  <span
-                    className={`block text-lg font-bold uppercase tracking-[0.02em] wide:text-[1.625rem] ${
-                      active
-                        ? "whitespace-normal leading-tight [overflow-wrap:anywhere]"
-                        : item.value !== undefined
-                          ? "line-clamp-2 leading-tight"
-                          : "truncate max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:leading-tight"
-                    }`}
-                  >
+                  <span className="block text-lg font-bold uppercase leading-tight tracking-[0.02em] [overflow-wrap:anywhere] wide:text-[1.625rem]">
                     {item.label}
                   </span>
                   {item.sub && (
-                    <span
-                      className={`font-meta mt-0.5 block text-[0.625rem] uppercase tracking-[0.14em] text-fg-subtle ${
-                        active ? "whitespace-normal [overflow-wrap:anywhere]" : "truncate max-sm:line-clamp-2 max-sm:whitespace-normal"
-                      }`}
-                    >
+                    <span className="font-meta mt-0.5 block text-[0.625rem] uppercase tracking-[0.12em] text-fg-muted [overflow-wrap:anywhere]">
                       {item.sub}
                     </span>
                   )}
@@ -182,7 +171,6 @@ export function GameMenu({
             </button>
             <EditTextButton keys={item.text} shown={item.label} className="w-11" />
           </li>
-          </Fragment>
         );
       })}
     </ol>

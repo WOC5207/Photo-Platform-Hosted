@@ -717,7 +717,7 @@ export default function ManagementShell({
           </div>
         )}
 
-        <main id="main-content" tabIndex={-1} inert={drawerOpen} className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-7 sm:py-9 lg:px-10 lg:py-10">
+        <main id="main-content" tabIndex={-1} inert={drawerOpen} className="ui-page-content mx-auto w-full max-w-7xl px-4 py-7 sm:px-7 sm:py-9 lg:px-10 lg:py-10">
           {children}
         </main>
         <div data-dialog-portal-root />

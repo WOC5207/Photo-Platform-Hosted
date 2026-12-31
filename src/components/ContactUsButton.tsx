@@ -31,7 +31,7 @@ export default function ContactUsButton({
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={className}>
+      <button type="button" onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setOpen(true); }} className={className}>
         {labels.button}
       </button>
       <Dialog

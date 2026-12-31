@@ -932,7 +932,7 @@ export function createBoard(context: {
       box.dispose();
       for (const material of [panelMaterial, railMaterial, bodyMaterial, trayMaterial, trayLabelMaterial, reticleMaterial]) material.dispose();
       trayTexture.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

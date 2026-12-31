@@ -132,6 +132,15 @@ test.describe("role-aware management shell", () => {
     await page.goto("/en/admin");
     await expect(page.locator("main table")).toBeHidden();
     await expect(page.locator("main ul > li").first()).toBeVisible();
+
+    await page.goto("/en/admin/tiers");
+    const firstTier = page.locator("tbody tr").first();
+    await expect(firstTier.getByLabel("Tier name")).toBeVisible();
+    await expect(firstTier.getByLabel("Storage limit")).toBeVisible();
+    const saveTier = firstTier.getByRole("button", { name: "Save", exact: true });
+    await expect(saveTier).toBeVisible();
+    const bounds = await saveTier.boundingBox();
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 
   test("regular user sees only their site workspace", async ({ page, context }, testInfo) => {
@@ -158,6 +167,7 @@ test.describe("role-aware management shell", () => {
       const origin = new URL(page.url()).origin;
       await context.clearCookies();
       await context.addCookies([
+        { name: "site_mode", value: "classic", url: origin },
         {
           name: "session",
           value: session,
@@ -949,6 +959,20 @@ test.describe.serial("management workflows", () => {
         has: page.getByRole("checkbox", { name: "Select", exact: true })
       })
       .first();
+    const attribution = firstPhotoCard.locator("details").first();
+    const caption = attribution.locator('textarea[name="comment"]');
+    const toggleAttribution = attribution.locator("summary");
+    await expect(caption).toHaveCount(0);
+    await toggleAttribution.click();
+    const savedCaption = await caption.inputValue();
+    await caption.fill("Unfinished caption");
+    await toggleAttribution.click();
+    await expect(caption).toBeHidden();
+    await toggleAttribution.click();
+    await expect(caption).toHaveValue("Unfinished caption");
+    await caption.fill(savedCaption);
+    await toggleAttribution.click();
+
     const displaySection = firstPhotoCard.locator("details").filter({
       has: page.getByText("Homepage & order", { exact: true })
     });
@@ -1401,8 +1425,17 @@ test.describe.serial("management workflows", () => {
     // Add a slot under each day tab. Only the active day's adder is mounted.
     await page.getByLabel("First slot time").fill("10:00");
     await page.getByLabel("Number of consecutive slots").fill("2");
-    await page.getByRole("checkbox", { name: "Add a buffer between slots" }).check();
-    await page.getByLabel("Buffer (minutes)").fill("10");
+    const bufferToggle = page.getByRole("checkbox", { name: "Add a buffer between slots" });
+    const minutes = page.getByLabel("Buffer (minutes)");
+    await expect(minutes).toBeHidden();
+    await bufferToggle.check();
+    await minutes.fill("15");
+    await bufferToggle.uncheck();
+    await expect(minutes).toBeHidden();
+    await expect(minutes).toBeDisabled();
+    await bufferToggle.check();
+    await expect(minutes).toHaveValue("15");
+    await minutes.fill("10");
     await page.getByRole("button", { name: "Add slots" }).click();
     await expect(page.getByText(/10:00/).first()).toBeVisible();
     await expect(page.getByText(/10:30/).first()).toBeVisible();

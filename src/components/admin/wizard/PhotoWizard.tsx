@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { lessMotion } from "@/lib/motion";
 import { useTranslations } from "next-intl";
 import {
   usePendingUploadQueue,
@@ -77,7 +78,7 @@ export default function PhotoWizard({
   const guidanceTimer = useRef<number | null>(null);
   const navigationStarted = useRef(false);
   const stepContentRef = useRef<HTMLElement>(null);
-  const stepNavigationStarted = useRef(false);
+  const previousStep = useRef(stepIndex);
   const hasDraft =
     publishPhase !== "success" &&
     (queue.files.length > 0 ||
@@ -115,12 +116,17 @@ export default function PhotoWizard({
   ];
 
   useEffect(() => {
-    if (!stepNavigationStarted.current) {
-      stepNavigationStarted.current = true;
-      return;
-    }
-    requestAnimationFrame(() => stepContentRef.current?.focus());
+    if (previousStep.current === stepIndex) return;
+    previousStep.current = stepIndex;
+    const section = stepContentRef.current;
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start", behavior: "instant" });
   }, [stepIndex]);
+
+  useEffect(() => () => {
+    if (guidanceTimer.current !== null) window.clearTimeout(guidanceTimer.current);
+  }, []);
 
   // Transfers must finish before advancing, but background compression need
   // not: compressing photos are browsable and get credited while the server
@@ -190,6 +196,7 @@ export default function PhotoWizard({
     (stepIndex === 2 &&
       uncreditedCount > 0 &&
       !ackUncredited);
+  const emptyUpload = stepIndex === 0 && queue.files.length === 0;
   const forwardDisabled =
     publishing ||
     (stepIndex < steps.length - 1
@@ -208,9 +215,7 @@ export default function PhotoWizard({
     }
     target.dataset.guidanceActive = "true";
     target.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
+      behavior: lessMotion() ? "instant" : "smooth",
       block: "center"
     });
     target.focus({ preventScroll: true });
@@ -330,7 +335,7 @@ export default function PhotoWizard({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="@container/wizard flex min-w-0 flex-col gap-4 sm:gap-6">
       <datalist id="known-credits">
         {creditProfiles.map((profile) => (
           <option key={profile.creditName} value={profile.creditName} />
@@ -356,7 +361,7 @@ export default function PhotoWizard({
           total: steps.length,
           name: steps[stepIndex].label
         })}
-        className="outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+        className="scroll-mt-[11rem] outline-none focus-visible:ring-2 focus-visible:ring-accent/30 sm:scroll-mt-32"
       >
         {stepIndex === 0 && (
           <UploadStep queue={queue} uploadMaxBytes={uploadMaxBytes} />
@@ -395,16 +400,20 @@ export default function PhotoWizard({
 
       {/* Until a photo is queued the bar has nothing to move on to, so it
           stays below the picker instead of floating over it on a phone. */}
-      <div className={`${stepIndex === 0 && queue.files.length === 0 ? "" : "sticky bottom-3 z-20 "}flex items-center justify-between gap-3 rounded-xl border border-accent/30 bg-raised/95 p-3 shadow-[0_16px_48px_rgb(0_0_0/0.2)] backdrop-blur-xl max-sm:flex-col max-sm:items-stretch`}>
+      <div className={`flex items-center justify-between gap-2 sm:gap-3 ${
+        emptyUpload
+          ? "border-t border-border pt-3"
+          : "sticky bottom-[max(12px,env(safe-area-inset-bottom))] z-20 rounded-xl border border-accent/30 bg-raised p-2 shadow-[0_8px_28px_-14px_rgb(0_0_0/0.25)] sm:p-3"
+      }`}>
         <button
           type="button"
           disabled={stepIndex === 0 || publishing}
           onClick={() => setStepIndex((current) => Math.max(0, current - 1))}
-          className={`${btnCls} max-sm:self-start`}
+          className={`${btnCls} shrink-0 ${stepIndex === 0 ? "max-sm:hidden" : ""}`}
         >
           ← {tw("back")}
         </button>
-        <div className="flex items-center justify-end gap-3 max-sm:flex-col max-sm:items-stretch">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 max-sm:flex-col max-sm:items-stretch sm:gap-3">
           {continueHint && (
             <span
               id="wizard-forward-hint"
@@ -420,7 +429,7 @@ export default function PhotoWizard({
             aria-describedby={continueHint ? "wizard-forward-hint" : undefined}
             data-tour="wizard-forward"
             onClick={handleForward}
-            className={`${primaryBtnCls} min-h-12 px-6 shadow-md max-sm:w-full`}
+            className={`${emptyUpload ? btnCls : primaryBtnCls} min-h-12 text-center max-sm:w-full max-sm:px-2! sm:px-6`}
           >
             {forwardLabel}
             {!publishing && stepIndex < steps.length - 1 ? " →" : ""}

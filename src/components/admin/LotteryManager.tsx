@@ -154,9 +154,10 @@ export default function LotteryManager({
         />
 
         <select
+          aria-label={t("chooseEntrant")}
           value={selectedEntryId}
           onChange={(e) => setSelectedEntryId(e.target.value)}
-          className="w-full max-w-xs flex-none rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-fg-subtle"
+          className="min-h-11 w-full min-w-0 max-w-xs flex-none rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-fg-subtle"
         >
           <option value="">{t("chooseEntrant")}</option>
           {activePool.map((e) => (
@@ -170,7 +171,7 @@ export default function LotteryManager({
           type="button"
           onClick={handleSpin}
           disabled={!canSpin}
-          className="rounded-lg bg-fg px-6 py-2 text-sm font-semibold text-page transition hover:opacity-90 disabled:opacity-40"
+          className="min-h-11 rounded-lg bg-fg px-6 py-2 text-sm font-semibold text-page transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           {spinning ? t("spinning") : t("spin")}
         </button>

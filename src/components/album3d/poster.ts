@@ -766,7 +766,7 @@ export function createPosterStage(context: {
       for (const material of [woodMaterial, boardMaterial, faceMaterial, housingMaterial, slotMaterial, lampMaterial, reticleMaterial, shellMaterial, rimMaterial, foamMaterial]) material.dispose();
       floorMaterial.map?.dispose();
       floorMaterial.dispose();
-      lights.environment.dispose();
+      lights.dispose();
       canvas.width = canvas.height = 1;
     }
   };

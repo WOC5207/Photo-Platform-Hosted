@@ -1,9 +1,8 @@
 import type { CSSProperties } from "react";
 
 /**
- * Client-safe helpers for showing a photo's renditions. The server decides
- * which renditions exist (photoUrls in images.ts); these turn them into
- * srcset strings and the blurred loading preview.
+ * Client-safe helpers for showing a photo's renditions. photoUrls.ts uses
+ * the stored width and rendition version to decide which sizes exist.
  */
 
 /**

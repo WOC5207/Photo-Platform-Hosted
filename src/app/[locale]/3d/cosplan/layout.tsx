@@ -1,3 +1,4 @@
+import { CreatorMessages } from "@/i18n/clientMessages";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { pickText } from "@/lib/content";
@@ -29,5 +30,9 @@ export default async function CosplanLayout({ children }: { children: React.Reac
     width: template.width,
     height: template.height
   }));
-  return <CosplanStudioProvider templates={summaries}>{children}</CosplanStudioProvider>;
+  return (
+    <CreatorMessages>
+      <CosplanStudioProvider templates={summaries}>{children}</CosplanStudioProvider>
+    </CreatorMessages>
+  );
 }

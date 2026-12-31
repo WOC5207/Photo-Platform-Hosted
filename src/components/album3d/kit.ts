@@ -12,7 +12,8 @@ import {
   Vector3,
   type Camera,
   type Scene,
-  type WebGLRenderer
+  type WebGLRenderer,
+  type WebGLRenderTarget
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
@@ -25,10 +26,14 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
  * An image, decoded before it resolves: decode() runs off the main thread,
  * where a first draw of an undecoded image would decode it mid-frame.
  */
-export function loadImage(src: string): Promise<HTMLImageElement> {
-  const image = new Image();
-  image.decoding = "async";
-  image.src = src;
+export function loadImage(src: string, preview?: HTMLImageElement): Promise<HTMLImageElement> {
+  // The recent strip may already be painting this exact cover. Decoding
+  // that element avoids starting a second request, even with a cold cache.
+  const image = preview && (!preview.complete || preview.naturalWidth) ? preview : new Image();
+  if (image !== preview) {
+    image.decoding = "async";
+    image.src = src;
+  }
   return image.decode().then(
     () => image,
     // decode() can reject for an image that loaded and can still be drawn.
@@ -83,29 +88,51 @@ export function photoTexture(image: HTMLImageElement, renderer: WebGLRenderer, p
   return texture;
 }
 
-// Every key light that may cast shadows, so a quality drop can turn them off.
-const shadowLights = new Set<DirectionalLight>();
-let shadowsOn = true;
-
-/** Shadows on or off for every scene, now and for scenes built later. */
-export function setShadows(on: boolean) {
-  shadowsOn = on;
-  for (const light of shadowLights) light.castShadow = on;
+// All scenes on a renderer use the same room. Generating the lighting map
+// involves several render passes, so keep one until the last scene leaves.
+interface Studio {
+  room: WebGLRenderTarget;
+  keys: Map<Scene, DirectionalLight | null>;
+  shadows: boolean;
 }
 
-export function forgetShadowLights() {
-  shadowLights.clear();
-}
+const studios = new WeakMap<WebGLRenderer, Studio>();
 
-// Reference studio lighting: a room environment plus warm key, cool fill
-// and a hemisphere, generated for this renderer.
-export function addLighting(renderer: WebGLRenderer, scene: Scene, shadows: boolean) {
+function renderRoom(renderer: WebGLRenderer) {
   const pmrem = new PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room, 0.04).texture;
-  room.dispose();
-  pmrem.dispose();
-  scene.environment = environment;
+  try {
+    return pmrem.fromScene(room, 0.04);
+  } finally {
+    room.dispose();
+    pmrem.dispose();
+  }
+}
+
+export function setShadows(renderer: WebGLRenderer, on: boolean) {
+  const studio = studios.get(renderer);
+  if (!studio) return;
+  studio.shadows = on;
+  for (const key of studio.keys.values()) if (key) key.castShadow = on;
+}
+
+// Render targets lose their contents when the WebGL context is lost.
+export function restoreLighting(renderer: WebGLRenderer) {
+  const studio = studios.get(renderer);
+  if (!studio) return;
+  studio.room.dispose();
+  studio.room = renderRoom(renderer);
+  for (const scene of studio.keys.keys()) scene.environment = studio.room.texture;
+}
+
+export function addLighting(renderer: WebGLRenderer, scene: Scene, shadows: boolean) {
+  const studio = studios.get(renderer) ?? {
+    room: renderRoom(renderer),
+    keys: new Map<Scene, DirectionalLight | null>(),
+    shadows: true
+  };
+  studios.set(renderer, studio);
+  scene.environment = studio.room.texture;
   scene.environmentIntensity = 0.48;
   const hemi = new HemisphereLight("#fffaf5", "#b4a18c", 0.65);
   const key = new DirectionalLight("#fff7ed", 1.4);
@@ -113,15 +140,26 @@ export function addLighting(renderer: WebGLRenderer, scene: Scene, shadows: bool
   const fill = new DirectionalLight("#ffffff", 0.6);
   fill.position.set(7, 8, -10);
   if (shadows) {
-    key.castShadow = shadowsOn;
-    shadowLights.add(key);
+    key.castShadow = studio.shadows;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.normalBias = 0.035;
     key.shadow.bias = -0.0003;
     Object.assign(key.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
   }
   scene.add(hemi, key, key.target, fill);
-  return { environment, hemi, key };
+  studio.keys.set(scene, shadows ? key : null);
+  return {
+    hemi, key,
+    dispose() {
+      if (!studio.keys.delete(scene)) return;
+      scene.environment = null;
+      key.shadow.dispose();
+      if (!studio.keys.size) {
+        studios.delete(renderer);
+        studio.room.dispose();
+      }
+    }
+  };
 }
 
 /**

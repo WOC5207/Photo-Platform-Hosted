@@ -28,6 +28,7 @@ export default function SlotAdder({
   );
   const [dirty, setDirty] = useState(false);
   const [bufferEnabled, setBufferEnabled] = useState(false);
+  const bufferId = `slot-buffer-minutes-${bookingDayId}`;
   useUnsavedChanges(dirty, tc("unsavedNavigationConfirm"));
 
   useEffect(() => {
@@ -116,7 +117,7 @@ export default function SlotAdder({
             name="bufferEnabled"
             checked={bufferEnabled}
             onChange={(event) => setBufferEnabled(event.target.checked)}
-            aria-controls="slot-buffer-minutes"
+            aria-controls={bufferId}
             className="mt-0.5 h-5 w-5 shrink-0 rounded border-border-strong accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40"
           />
           <span className="flex flex-col gap-1">
@@ -124,21 +125,20 @@ export default function SlotAdder({
             <span className="text-xs text-fg-subtle">{t("bufferHint")}</span>
           </span>
         </label>
-        {bufferEnabled && (
-          <label className="flex w-full flex-col gap-1 text-sm sm:w-40">
-            <span className="font-semibold text-fg-muted">{t("bufferMinutes")}</span>
-            <input
-              id="slot-buffer-minutes"
-              name="bufferMinutes"
-              type="number"
-              min={1}
-              max={1440}
-              defaultValue={10}
-              required
-              className={controlClasses}
-            />
-          </label>
-        )}
+        <label hidden={!bufferEnabled} className="flex w-full flex-col gap-1 text-sm sm:w-40">
+          <span className="font-semibold text-fg-muted">{t("bufferMinutes")}</span>
+          <input
+            id={bufferId}
+            name="bufferMinutes"
+            type="number"
+            min={1}
+            max={1440}
+            defaultValue={10}
+            disabled={!bufferEnabled}
+            required={bufferEnabled}
+            className={controlClasses}
+          />
+        </label>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">

@@ -13,7 +13,7 @@ export default function EventLocalTimeNotice({
   return (
     <aside
       role="note"
-      className={`ui-pretty flex flex-col items-start gap-1.5 rounded-lg border border-warning-border bg-warning-surface text-fg-muted sm:flex-row sm:gap-3 ${
+      className={`ui-pretty flex flex-col items-start gap-1.5 rounded-lg border border-warning-border bg-warning-surface text-fg sm:flex-row sm:gap-3 ${
         compact ? "px-3 py-2.5" : "px-4 py-3"
       }`}
     >

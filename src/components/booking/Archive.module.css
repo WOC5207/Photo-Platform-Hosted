@@ -28,14 +28,20 @@
   background: var(--color-fg);
 }
 
+@media (max-width: 639px) {
+  .rule {
+    margin-top: 0.875rem;
+  }
+}
+
 /* Each step's content rises in as the 3D panels do. */
 .rise {
   animation: rise var(--motion-enter) var(--ease) both;
 }
 @keyframes rise {
   from {
-    opacity: 0;
-    translate: 0 12px;
+    opacity: 0.65;
+    translate: 0 6px;
   }
 }
 
@@ -66,7 +72,8 @@
   background: var(--color-accent);
 }
 .tile[data-full] {
-  opacity: 0.55;
+  background: var(--color-control);
+  color: var(--color-fg-muted);
 }
 .tile[data-full]::before {
   background: var(--color-fg-faint);

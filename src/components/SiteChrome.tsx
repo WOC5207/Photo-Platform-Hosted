@@ -3,7 +3,7 @@ import { getTranslations, getLocale } from "next-intl/server";
 import type { User } from "@prisma/client";
 import { Link } from "@/i18n/navigation";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import MobileNav from "@/components/MobileNav";
+import MobileNav, { PublicSectionLink } from "@/components/MobileNav";
 import ThemeToggle from "@/components/ThemeToggle";
 import SiteModeSwitch from "@/components/SiteModeSwitch";
 import ScrollBlurBackground from "@/components/ScrollBlurBackground";
@@ -96,37 +96,37 @@ export default async function SiteChrome({
     >
       <ScrollBlurBackground style={style} />
       <header className="sticky top-0 z-40 border-b border-border bg-page/82 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2 sm:gap-4 sm:px-6 sm:py-3.5">
           <Link
             href={base}
-            className="font-display flex min-h-11 min-w-0 flex-1 items-center gap-3 text-xl font-semibold tracking-[-0.025em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:flex-none"
+            className="font-display flex min-h-11 min-w-0 flex-1 items-center gap-3 text-xl font-semibold tracking-[-0.025em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 xl:max-w-[28%]"
           >
             {logoUrl && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={logoUrl} alt="" className="h-8 w-auto" />
+              <img src={logoUrl} alt="" className="h-8 w-auto max-w-20 object-contain" />
             )}
             <span className="truncate">{siteTitle}</span>
           </Link>
-          <nav aria-label={t("nav.menu")} className="hidden items-center gap-2 text-sm xl:flex">
+          <nav aria-label={t("nav.menu")} className="hidden shrink-0 items-center gap-2 text-sm xl:flex">
             <Link
               href="/"
               className="inline-flex min-h-11 items-center rounded-lg px-3 font-semibold text-fg-muted transition hover:bg-accent-surface hover:text-fg"
             >
               {t("nav.directory")}
             </Link>
-            <Link
+            <PublicSectionLink
               href={`${base}/gallery`}
               className="inline-flex min-h-11 items-center rounded-lg px-3 font-semibold text-fg-muted transition hover:bg-accent-surface hover:text-fg"
             >
               {t("nav.gallery")}
-            </Link>
+            </PublicSectionLink>
             {settings.bookingEnabled && (
-              <Link
+              <PublicSectionLink
                 href={`${base}/booking`}
                 className="inline-flex min-h-11 items-center rounded-lg px-3 font-semibold text-fg-muted transition hover:bg-accent-surface hover:text-fg"
               >
                 {t("nav.booking")}
-              </Link>
+              </PublicSectionLink>
             )}
             <LanguageSwitcher />
             <ThemeToggle label={t("common.toggleTheme")} />
@@ -147,6 +147,16 @@ export default async function SiteChrome({
               {accountLabel}
             </Link>
           </nav>
+          <div className="flex shrink-0 items-center gap-1 text-sm xl:hidden">
+            <PublicSectionLink href={`${base}/gallery`} className="inline-flex min-h-11 items-center rounded-lg px-3 font-semibold text-fg-muted hover:bg-accent-surface">
+              {t("nav.gallery")}
+            </PublicSectionLink>
+            {settings.bookingEnabled && (
+              <PublicSectionLink href={`${base}/booking`} className="hidden min-h-11 items-center rounded-lg px-3 font-semibold text-fg-muted hover:bg-accent-surface sm:inline-flex">
+                {t("nav.booking")}
+              </PublicSectionLink>
+            )}
+          </div>
           <MobileNav
             basePath={base}
             labels={{
@@ -174,7 +184,7 @@ export default async function SiteChrome({
           />
         </div>
       </header>
-      <main id="main-content" tabIndex={-1} className="relative z-10 mx-auto my-6 w-full max-w-[1600px] flex-1 px-4 sm:my-10 sm:px-6 lg:my-14">
+      <main id="main-content" tabIndex={-1} className="ui-page-content relative z-10 mx-auto my-4 w-full max-w-[1600px] flex-1 px-4 sm:my-10 sm:px-6 lg:my-14">
         {children}
       </main>
       <footer className="font-meta relative z-10 flex flex-col items-center justify-center gap-2 border-t border-border bg-page/82 py-7 text-center text-[0.6875rem] tracking-[0.08em] text-fg-subtle backdrop-blur-xl sm:flex-row sm:gap-4">

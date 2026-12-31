@@ -67,23 +67,26 @@ const smallInputCls =
 function PhotoCardSection({
   title,
   summary,
-  defaultOpen = false,
   children
 }: {
   title: string;
   summary: string;
-  defaultOpen?: boolean;
   children: ReactNode;
 }) {
+  // The editor includes several forms. Keep it mounted after its first use
+  // so that closing and reopening the section preserves unfinished edits.
+  const [visited, setVisited] = useState(false);
   return (
     <details
-      open={defaultOpen}
+      onToggle={(event) => {
+        if (event.currentTarget.open) setVisited(true);
+      }}
       className="group rounded-lg border border-border bg-raised/60"
     >
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/35">
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-fg">{title}</span>
-          <span className="block truncate text-xs text-fg-subtle">{summary}</span>
+          <span className="block truncate text-xs text-fg-muted">{summary}</span>
         </span>
         <span
           aria-hidden="true"
@@ -92,7 +95,7 @@ function PhotoCardSection({
           +
         </span>
       </summary>
-      <div className="border-t border-border p-3">{children}</div>
+      {visited && <div className="border-t border-border p-3">{children}</div>}
     </details>
   );
 }
@@ -464,14 +467,14 @@ function BulkToolbar({
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border bg-raised p-3">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           <span className="text-fg-muted">
             {t("bulkFilterLabel", { term: creditTerm })}
           </span>
           <select
             value={filterName}
             onChange={(e) => onFilterChange(e.target.value)}
-            className="rounded-md border border-border-strong bg-control px-2 py-1 text-sm text-fg outline-none focus:border-accent/60 focus:ring-2 focus:ring-accent/20"
+            className="min-h-11 min-w-0 max-w-full rounded-md border border-border-strong bg-control px-2 py-1 text-sm text-fg outline-none focus:border-accent/60 focus:ring-2 focus:ring-accent/20"
           >
             <option value="">{t("bulkFilterAll")}</option>
             {creditNames.map((name) => (
@@ -489,17 +492,16 @@ function BulkToolbar({
         >
           {t("bulkSelectAllVisible")}
         </button>
-        <button
-          type="button"
-          onClick={onClearSelection}
-          disabled={selected.size === 0}
-          className={btnCls}
-        >
-          {t("bulkClearSelection")}
-        </button>
-        <span className="text-xs text-fg-subtle">
-          {t("bulkSelectedCount", { count: selected.size })}
-        </span>
+        {selected.size > 0 && (
+          <>
+            <button type="button" onClick={onClearSelection} className={btnCls}>
+              {t("bulkClearSelection")}
+            </button>
+            <span role="status" className="text-xs text-fg-muted">
+              {t("bulkSelectedCount", { count: selected.size })}
+            </span>
+          </>
+        )}
       </div>
 
       {selected.size > 0 && (
@@ -754,10 +756,12 @@ export default function PhotoManager({
         onFilterChange={handleFilterChange}
         visibleIds={visible.map(({ photo }) => photo.id)}
         selected={selected}
-        posterIneligibleCount={Array.from(selected).filter((id) => {
-          const photo = photos.find((candidate) => candidate.id === id);
-          return !photo || !moderationAllowsPublicPhoto(photo.moderationStatus);
-        }).length}
+        posterIneligibleCount={selected.size === 0 ? 0 : selected.size - photos.reduce(
+          (count, photo) => selected.has(photo.id) && moderationAllowsPublicPhoto(photo.moderationStatus)
+            ? count + 1
+            : count,
+          0
+        )}
         onSelectAllVisible={selectAllVisible}
         onClearSelection={clearSelection}
       />
@@ -772,14 +776,14 @@ export default function PhotoManager({
               <span aria-hidden="true" className="font-meta text-[0.6875rem] tracking-[0.16em] text-accent">
                 {String(i + 1).padStart(2, "0")}
               </span>
-              <label className="flex items-center gap-2 text-xs text-fg-muted">
-              <input
-                type="checkbox"
-                checked={selected.has(photo.id)}
-                onChange={() => toggleSelected(photo.id)}
-                className="h-4 w-4 accent-accent"
-              />
-              {t("bulkSelectPhotoLabel")}
+              <label className="-my-2 flex min-h-11 cursor-pointer items-center gap-2 px-1 text-xs text-fg-muted">
+                <input
+                  type="checkbox"
+                  checked={selected.has(photo.id)}
+                  onChange={() => toggleSelected(photo.id)}
+                  className="size-5 accent-accent"
+                />
+                {t("bulkSelectPhotoLabel")}
               </label>
             </div>
 
@@ -793,8 +797,9 @@ export default function PhotoManager({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={photo.thumbUrl}
-                alt=""
+                alt={t("photoPreviewAlt", { number: i + 1 })}
                 loading="lazy"
+                decoding="async"
                 className="aspect-[4/3] w-full object-contain"
               />
               {photo.isCover && (
@@ -852,6 +857,7 @@ export default function PhotoManager({
             <PhotoCardSection
               title={t("photoSectionAttribution", { term: creditTerm })}
               summary={[
+                photo.credits[0]?.creditName.trim(),
                 photo.credits.length > 0
                   ? t("photoCreditCount", { count: photo.credits.length })
                   : t("photoNoCredits"),

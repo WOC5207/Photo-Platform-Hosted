@@ -172,12 +172,12 @@ export default async function MyBookingPage({
             </p>
           )}
           {cancelled && (
-            <p className="border-l-2 border-danger bg-danger-surface px-3 py-2 text-sm leading-6 text-danger">
+            <p className="border-l-2 border-danger bg-danger-surface px-3 py-2 text-sm leading-6 text-danger-strong">
               {t("bookingCancelledNotice")}
             </p>
           )}
           {!cancelled && rescheduled && (
-            <p role="status" className="border-l-2 border-accent bg-accent-surface px-3 py-2 text-sm leading-6 text-accent-text">
+            <p role="status" className="border-l-2 border-accent bg-accent-surface px-3 py-2 text-sm leading-6 text-fg">
               {t("slotRescheduledNotice")}
             </p>
           )}
@@ -251,7 +251,7 @@ export default async function MyBookingPage({
                   : "border-border-strong bg-surface"
               }`}
             >
-              <p className="font-meta text-[0.6875rem] uppercase tracking-[0.14em] text-accent-text">
+              <p className="font-meta text-xs font-semibold uppercase tracking-[0.12em] text-fg">
                 {t("editWindowMarker")}
               </p>
               <h2 id="booking-edit-window" className="mt-1 font-bold text-fg">

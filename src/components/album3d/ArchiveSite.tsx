@@ -1,22 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import { useHistoryReplace } from "@/hooks/useHistoryReplace";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ThemeToggle from "@/components/ThemeToggle";
 import SiteModeSwitch, { useLeaveFor } from "@/components/SiteModeSwitch";
-import { SHAREPOST_STEPS, classicTwin, parentScreen, parseScreen, screenPath, type Screen } from "@/lib/siteMode";
+import { SHAREPOST_STEPS, classicTwin, parentScreen, parseScreen, screenPath, screenTrail, type Screen } from "@/lib/siteMode";
+import { photoUrls } from "@/lib/photoUrls";
 import { crossFade } from "@/lib/motion";
-import { GameMenu, Hints, MENU_SCREENS, Roll, Rolling, pad, wrap, type MenuItem } from "./hud";
+import { GameMenu, Hints, MENU_SCREENS, Rolling, pad, wrap, type MenuItem } from "./hud";
 import { EDIT_TEXT_KEY, EditTextButton, EditTextProvider } from "./editText";
 import { AlbumPhotosContext } from "./AlbumPhotosFeed";
 import { FieldContext, StageContext, type FieldAlbum, type FieldPick } from "./StageContext";
 import { archiveSlice } from "@/app/[locale]/3d/actions";
 import { joinSlice, type Archive } from "@/lib/archiveField";
 import styles from "./ArchiveSite.module.css";
-import { tableColumns, type AlbumPhotos, type ArchiveColumn, type ArchiveFile, type OwnerPalette, type RecentAlbum } from "./types";
+import { STAGE_CONTEXT, tableColumns, type AlbumPhotos, type ArchiveColumn, type ArchiveFile, type OwnerPalette, type RecentAlbum } from "./types";
 import type { ArchiveEngine, EngineMove, EnginePalette } from "./engine";
 
 export type { ArchiveColumn, ArchiveFile, ArchivePrint } from "./types";
@@ -27,32 +29,32 @@ type MotionPreference = "system" | "reduced" | "full";
 type ThemePreference = "system" | "light" | "dark";
 
 const MOTION_KEY = "album3d-motion";
-/** How long the slow-device or reduced-motion offer stays up untouched. */
+/** How long the slow-device offer stays up untouched. */
 const OFFER_MS = 10_000;
-/** How long a screen's panel takes to fade out before the next page is asked for (--motion-exit). */
-const LEAVE_MS = 200;
 
-// The photo screens load with their own chunk, only when visited.
+function LoadingPanel() {
+  const t = useTranslations("album3d");
+  return <main id="main-content" className={styles.menuPanel}><p role="status" className="font-meta text-sm text-fg-muted">{t("loading")}</p></main>;
+}
+
+// Keep the browser panels and high-resolution viewer out of unrelated screens.
+const loadBrowser = () => import("./AlbumScreens");
+const AlbumList = dynamic(() => loadBrowser().then((m) => m.AlbumList));
+const AlbumDetail = dynamic(() => loadBrowser().then((m) => m.AlbumDetail));
 // The search overlay loads the first time it opens.
 const ArchiveIndex = dynamic(() => import("./ArchiveIndex"));
-const TableScreen = dynamic(() => import("./PhotoScreens").then((m) => m.TableScreen));
-const PhotoScreen = dynamic(() => import("./PhotoScreens").then((m) => m.PhotoScreen));
+const PhotoScreens = dynamic(() => import("./PhotoScreens"));
 const StudyScreen = dynamic(() => import("./StudyScreen"));
 const ArchiveShelf = dynamic(() => import("./ArchiveShelf"));
 
-/** The visitor's Motion choice, or null before they make one. */
-function savedMotion(): MotionPreference | null {
+/** Follow the device until the visitor explicitly overrides it. */
+function readMotion(): MotionPreference {
   try {
     const saved = localStorage.getItem(MOTION_KEY);
-    return saved === "reduced" || saved === "full" || saved === "system" ? saved : null;
+    return saved === "reduced" || saved === "full" ? saved : "system";
   } catch {
-    return null;
+    return "system";
   }
-}
-
-/** Full until the visitor turns it down: slow frames or the device's own setting ask them first. */
-function readMotion(): MotionPreference {
-  return savedMotion() ?? "full";
 }
 
 function prefersReduced(preference: MotionPreference): boolean {
@@ -84,10 +86,11 @@ function applyTheme(theme: ThemePreference) {
   });
 }
 
-function webglAvailable(): boolean {
+function webglAvailable(canvas: HTMLCanvasElement): boolean {
   try {
-    const probe = document.createElement("canvas");
-    return Boolean(probe.getContext("webgl2") ?? probe.getContext("webgl"));
+    // Three requests alpha for its drawing buffer. Reuse that buffer instead
+    // of allocating a second GPU context just to decide if it can render.
+    return Boolean(canvas.getContext("webgl2", { ...STAGE_CONTEXT, alpha: true }));
   } catch {
     return false;
   }
@@ -158,7 +161,7 @@ export default function ArchiveSite({
   viewer,
   children
 }: {
-  files: ArchiveFile[];
+  files: Archive["files"];
   columns: ArchiveColumn[];
   /** The home screen's recently updated albums, from any photographer. */
   recent: RecentAlbum[];
@@ -171,18 +174,17 @@ export default function ArchiveSite({
   const t = useTranslations("album3d");
   const tc = useTranslations("common");
   const router = useRouter();
-  const pathname = usePathname();
+  const route = usePathname();
+  // A held arrow key can change prints faster than the browser accepts
+  // history updates. Show each print immediately, until the route catches up.
+  const { replace, flush } = useHistoryReplace({ leading: true });
+  const [printPath, setPrintPath] = useState<{ from: string; to: string } | null>(null);
+  const pathname = printPath?.from === route ? printPath.to : route;
+  if (printPath && printPath.from !== route) setPrintPath(null);
   const leaveFor = useLeaveFor();
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // An album's details follow the camera in through --detail, set on their
-  // panel alone: on the page's root it restyled every element each frame.
-  const detail = useRef<number | null>(null);
-  const detailPanel = useRef<HTMLElement | null>(null);
-  const followDetail = useCallback((panel: HTMLElement | null) => {
-    detailPanel.current = panel;
-    if (panel && detail.current !== null) panel.style.setProperty("--detail", String(detail.current));
-  }, []);
+  const previews = useMemo(() => new Map<string, HTMLImageElement>(), []);
   const engineRef = useRef<ArchiveEngine | null>(null);
   const [engine, setEngine] = useState<ArchiveEngine | null>(null);
   // The field as the layout loaded it, plus any photographer an address
@@ -191,10 +193,14 @@ export default function ArchiveSite({
   const [archive, setArchive] = useState<Archive>(() => ({ files: loadedFiles, columns: loadedColumns }));
   const loadedKey = useMemo(() => JSON.stringify([loadedFiles, loadedColumns]), [loadedFiles, loadedColumns]);
   const prevLoadedKey = useRef(loadedKey);
-  const { files, columns } = archive;
+  const { columns } = archive;
+  const files = useMemo<ArchiveFile[]>(() => archive.files.map((file) => ({
+    ...file,
+    prints: file.prints.map((print) => ({ ...print, ...photoUrls(file.id, print.id) }))
+  })), [archive.files]);
 
   // ---------------------------------------------------------------- screen --
-  const screen: Screen = parseScreen(pathname) ?? { kind: "title" };
+  const screen = useMemo<Screen>(() => parseScreen(pathname) ?? { kind: "title" }, [pathname]);
   const columnIndex = "username" in screen ? columns.findIndex((c) => c.username === screen.username) : -1;
   const inAlbum = screen.kind === "album" || screen.kind === "table" || screen.kind === "photo";
   const fileIndex =
@@ -290,11 +296,21 @@ export default function ArchiveSite({
       ? addressPalette?.dashboard ? addressPalette : undefined
       : visiting ? addressPalette : viewer ? palettes[viewer.username] : undefined;
 
+  // Portrait visitors use the HTML light table and full-screen photo.
+  // A direct link can skip Three entirely. On rotation or return, resume
+  // the same canvas and apply the current album and focus.
+  const [portrait, setPortrait] = useState(true);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(max-aspect-ratio: 105/100)");
+    const update = () => setPortrait(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const htmlPrints = portrait && (mode === "table" || mode === "photo");
+
   const [status, setStatus] = useState<EngineStatus>("loading");
-  // An offer at the foot of the scene: "reduce" when frames stayed slow at
-  // the lowest quality with full motion, "classic" when they still did with
-  // less, "device" when the device asks for less motion than the site's default.
-  const [offer, setOffer] = useState<"reduce" | "classic" | "device" | null>(null);
+  const [offer, setOffer] = useState<"reduce" | "classic" | null>(null);
   // The offer sits over the first of a screen's content on phones, so it
   // goes by itself after a while unless a finger, the mouse or focus is on it.
   const [offerHeld, setOfferHeld] = useState(false);
@@ -318,12 +334,15 @@ export default function ArchiveSite({
     if (indexOpen) setIndexUsed(true);
   }, [indexOpen]);
   const [touch, setTouch] = useState(false);
-  const [tableFocus, setTableFocus] = useState(0);
+  // No previous selection on first entry, even though print 0 is highlighted.
+  const [savedPrint, setTableFocus] = useState<number | null>(null);
+  const tableFocus = savedPrint ?? 0;
+  const [gridCols, setGridCols] = useState<1 | 2>(2);
   // The opened print is in place, so the photo screen can fade its image in.
   const [printUp, setPrintUp] = useState(false);
   // The album under the mouse on the Dashboard's home, or -1 (see the engine's setBrowse).
   const [hoverFile, setHoverFile] = useState(-1);
-  const [motion, setMotion] = useState<MotionPreference>("full");
+  const [motion, setMotion] = useState<MotionPreference>("system");
   const motionRef = useRef(motion);
   motionRef.current = motion;
   const [theme, setTheme] = useState<ThemePreference>("system");
@@ -342,7 +361,7 @@ export default function ArchiveSite({
 
   // The address picks the file: an album opens it, a photographer moves to
   // their lane unless the selection is already in it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (fileIndex >= 0) setSelected(fileIndex);
     else if (columnIndex >= 0 && files[selectedRef.current]?.column !== columnIndex) {
       setSelected(columns[columnIndex].fileIndexes[0] ?? 0);
@@ -355,19 +374,12 @@ export default function ArchiveSite({
     // Again when an address's photographer joins the archive (see joinSlice).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, archive]);
-  // A join points the selection at the address's album before the frame
-  // paints, so the panel never names the field's first album meanwhile.
-  useLayoutEffect(() => {
-    if (fileIndex >= 0) setSelected(fileIndex);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [archive]);
-
   // A photo's address puts the light table's focus on it, so Esc lands there.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (photoIndex >= 0) setTableFocus(photoIndex);
   }, [photoIndex]);
   useEffect(() => {
-    if (!albumHere) setTableFocus(0);
+    if (!albumHere) setTableFocus(null);
   }, [albumHere]);
 
   useEffect(() => {
@@ -378,7 +390,6 @@ export default function ArchiveSite({
     } catch {
       // Editing mode starts off.
     }
-    if (savedMotion() === null && window.matchMedia("(prefers-reduced-motion: reduce)").matches) setOffer("device");
   }, []);
 
   // The page's own motion follows the same choice as the scene's, through
@@ -388,7 +399,9 @@ export default function ArchiveSite({
     const html = document.documentElement;
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const apply = () => {
-      html.dataset.motion = prefersReduced(motion) ? "reduced" : "full";
+      const reduced = prefersReduced(motion);
+      html.dataset.motion = reduced ? "reduced" : "full";
+      engineRef.current?.setReducedMotion(reduced);
     };
     apply();
     media.addEventListener("change", apply);
@@ -406,67 +419,14 @@ export default function ArchiveSite({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
-  // Esc and every Back button return to the previous 3D screen when a cross-branch
-  // jump brought the visitor here, or else climb to parentScreen(screen) so
-  // ancestor links (breadcrumbs, step bars) and classic-site entries never loop.
   const trail = useRef<string[]>([]);
-  useEffect(() => {
-    const steps = trail.current;
-    const idx = steps.indexOf(pathname);
-    if (idx >= 0) {
-      steps.length = idx + 1;
-      return;
-    }
-    const last = steps[steps.length - 1];
-    const lastScreen = last ? parseScreen(last) : null;
-    for (let p = lastScreen ? parentScreen(lastScreen) : null; p; p = parentScreen(p)) {
-      if (screenPath(p) === pathname) {
-        steps.pop();
-        steps.push(pathname);
-        return;
-      }
-    }
-    if (last === "/3d/login" && screen.kind === "studio") steps.pop();
-    steps.push(pathname);
-  }, [pathname, screen.kind]);
+  useLayoutEffect(() => {
+    trail.current = screenTrail(trail.current, pathname, screen);
+  }, [pathname, screen]);
 
-  // Leaving a screen fades its panel out first (RhineLabUI's surfaces take
-  // 200 ms, easing in) while the next page is fetched; the next screen's
-  // panel then rises in with the scene's wipe (see .root in the CSS).
-  const [leaving, setLeaving] = useState(false);
-  const leaveTimer = useRef(0);
-  const pending = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    window.clearTimeout(leaveTimer.current);
-    setLeaving(false);
-  }, [pathname]);
-  useEffect(
-    () => () => {
-      window.clearTimeout(leaveTimer.current);
-      pending.current = null;
-    },
-    []
-  );
-  const leave = useCallback(
-    (navigate: () => void, wait = LEAVE_MS) => {
-      window.clearTimeout(leaveTimer.current);
-      // A second Esc or click while the first is still fading goes as well.
-      const earlier = pending.current;
-      pending.current = null;
-      earlier?.();
-      if (prefersReduced(motion)) return navigate();
-      setLeaving(true);
-      pending.current = navigate;
-      leaveTimer.current = window.setTimeout(() => {
-        pending.current = null;
-        navigate();
-        // A navigation that goes nowhere must not leave the panel hidden.
-        leaveTimer.current = window.setTimeout(() => setLeaving(false), 2500);
-      }, wait);
-    },
-    [motion]
-  );
-
+  // Let React keep the current screen usable until the next one is ready.
+  // Start the route request on the input frame, even on a slow connection.
+  const [navigating, navigate] = useTransition();
   const dirtyRef = useRef<string | null>(null);
   const setDirty = useCallback((msg: string | null) => {
     dirtyRef.current = msg;
@@ -481,29 +441,39 @@ export default function ArchiveSite({
     return () => window.removeEventListener("beforeunload", onUnload);
   }, []);
 
+  const confirmExit = useCallback(() => {
+    if (dirtyRef.current && !window.confirm(dirtyRef.current)) return false;
+    dirtyRef.current = null;
+    return true;
+  }, []);
+
   const go = useCallback(
     (next: Screen) => {
       const href = screenPath(next);
       if (href === pathname) return;
-      if (dirtyRef.current && !window.confirm(dirtyRef.current)) return;
-      dirtyRef.current = null;
-      router.prefetch(href);
-      leave(() => router.push(href, { scroll: false }));
+      if (!confirmExit()) return;
+      flush();
+      navigate(() => router.push(href, { scroll: false }));
     },
-    [router, pathname, leave]
+    [router, pathname, confirmExit, flush]
   );
 
+  const localBack = useRef<(() => void) | null>(null);
+  const setBackHandler = useCallback((handler: (() => void) | null) => {
+    localBack.current = handler;
+  }, []);
   const back = useCallback(() => {
+    if (localBack.current) return localBack.current();
+    if (screen.kind === "photo" && history.state?.fromLightTable) {
+      flush();
+      history.back();
+      return;
+    }
     const steps = trail.current;
     const prev = steps.length >= 2 ? parseScreen(steps[steps.length - 2]) : null;
     const target = prev ?? (missing ? { kind: "title" as const } : parentScreen(screen));
-    if (target) {
-      if (dirtyRef.current && !window.confirm(dirtyRef.current)) return;
-      dirtyRef.current = null;
-      if (prev) steps.pop();
-      go(target);
-    }
-  }, [missing, screen, go]);
+    if (target) go(target);
+  }, [missing, screen, go, flush]);
 
   // ------------------------------------------------------------- selection --
   /** Select a file; the same file again still moves to the picked card. */
@@ -548,14 +518,14 @@ export default function ArchiveSite({
   const openTable = useCallback(
     (username: string, slug: string) => {
       const engine = engineRef.current;
-      if (!engine || mode !== "detail") return go({ kind: "table", username, slug });
-      // The details fade while the album comes apart, then the table opens at once.
-      const href = screenPath({ kind: "table", username, slug });
-      router.prefetch(href);
-      leave(() => undefined, 0);
-      engine.openAlbum(() => router.push(href, { scroll: false }));
+      const table = { kind: "table", username, slug } as const;
+      // On phones the panel covers the animation. Only run the physical
+      // opening where it's visible, overlapping the request on wide screens.
+      if (!engine || mode !== "detail" || portrait) return go(table);
+      router.prefetch(screenPath(table));
+      engine.openAlbum(() => go(table));
     },
-    [mode, go, leave, router]
+    [mode, go, router, portrait]
   );
 
   /** Photographer select: the focused name brings its lane into view. */
@@ -594,29 +564,39 @@ export default function ArchiveSite({
     [columns, screen.kind, columnIndex, go, router, focusPhotographer]
   );
 
+  // The light table and its photo screens share an already-loaded album.
+  // Update the App Router pathname locally for those known prints only.
+  // Direct links still go through the server's visibility and 404 checks.
+  const showPrint = useCallback((index: number) => {
+    const photo = albumHere?.photos[index];
+    if (!photo || (screen.kind !== "table" && screen.kind !== "photo")) return;
+    const to = screenPath({
+      kind: "photo", username: screen.username, slug: screen.slug, photoId: photo.id
+    });
+    const url = new URL(`/${locale}${to}`, location.origin);
+    if (screen.kind === "table") {
+      history.pushState({ fromLightTable: true }, "", url);
+    } else {
+      setPrintPath({ from: route, to });
+      replace(url, { fromLightTable: !!history.state?.fromLightTable });
+    }
+  }, [albumHere, screen, locale, route, replace]);
+
   /** A print on the light table: focus it, or open its photo screen. */
   const onPrint = useCallback(
     (index: number, open: boolean) => {
       if (!albumHere || albumHere.photos.length === 0 || !("slug" in screen)) return;
       const target = Math.max(0, Math.min(albumHere.photos.length - 1, index));
       setTableFocus(target);
-      if (!open) return;
-      const next: Screen = { kind: "photo", username: screen.username, slug: screen.slug, photoId: albumHere.photos[target].id };
-      if (screen.kind === "photo") router.replace(screenPath(next), { scroll: false });
-      else go(next);
+      if (open) showPrint(target);
     },
-    [albumHere, screen, router, go]
+    [albumHere, screen, showPrint]
   );
 
   /** ← → on the photo screen walk the album without stacking history. */
   const stepPhoto = useCallback(
-    (direction: 1 | -1) => {
-      if (!albumHere || screen.kind !== "photo") return;
-      const next = albumHere.photos[photoIndex + direction];
-      if (!next) return;
-      router.replace(screenPath({ ...screen, photoId: next.id }), { scroll: false });
-    },
-    [albumHere, screen, photoIndex, router]
+    (direction: 1 | -1) => showPrint(photoIndex + direction),
+    [showPrint, photoIndex]
   );
 
   // Latest callbacks for the engine, which is created once.
@@ -659,25 +639,26 @@ export default function ArchiveSite({
   // Create the engine once per archive; three.js loads only after the overlay
   // is up. An address past the field waits for its answer before the first
   // scene, rather than building it twice.
-  const waiting = asking && status === "loading";
+  const waiting = (asking || htmlPrints) && status === "loading";
   useEffect(() => {
     const canvas = canvasRef.current;
     const root = rootRef.current;
     if (!canvas || !root || waiting) return;
     // A grown archive builds a new scene; the effects that drive it wait for it to be ready again.
     setStatus("loading");
-    if (!webglAvailable()) {
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    setTouch(coarse);
+    if (!webglAvailable(canvas)) {
       setStatus("unsupported");
       return;
     }
     let disposed = false;
-    const coarse = window.matchMedia("(pointer: coarse)").matches;
-    setTouch(coarse);
 
     import("./engine")
       .then(({ createArchiveEngine }) => {
         if (disposed) return;
         const next = createArchiveEngine(canvas, {
+          previews,
           files: files.map((f) => ({
             column: f.column,
             title: f.title,
@@ -687,10 +668,6 @@ export default function ArchiveSite({
           columns: columns.map((c) => c.fileIndexes),
           palette: readPalette(root),
           reducedMotion: prefersReduced(readMotion()),
-          onDetail: (progress) => {
-            detail.current = progress;
-            detailPanel.current?.style.setProperty("--detail", String(progress));
-          },
           lowPower: coarse || window.innerWidth < 768,
           archiveLabel: t("archiveLabel"),
           onPick: (index) => handlers.current.choose(index),
@@ -712,7 +689,8 @@ export default function ArchiveSite({
           onStudyPick: setStudyFocus,
           onHover: setHoverFile,
           onTrouble: (kind) => {
-            if (kind === "lost") setStatus("lost");
+            if (kind === "restored") setStatus("ready");
+            else if (kind === "lost") setStatus("lost");
             else setOffer(prefersReduced(motionRef.current) ? "classic" : "reduce");
           }
         });
@@ -751,7 +729,11 @@ export default function ArchiveSite({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [archive, waiting]);
 
-  const activeEngine = ready ? engine : null;
+  useLayoutEffect(() => {
+    engine?.setPaused(htmlPrints);
+  }, [engine, htmlPrints]);
+
+  const activeEngine = ready && !htmlPrints ? engine : null;
 
   useEffect(() => {
     activeEngine?.select(selected);
@@ -760,8 +742,13 @@ export default function ArchiveSite({
   // The Dashboard's scenes load while the browser is idle, so none waits on its first visit.
   useEffect(() => {
     if (!activeEngine || !studio) return;
-    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1200));
-    idle(() => activeEngine.prefetchStages());
+    const load = () => activeEngine.prefetchStages();
+    if (window.requestIdleCallback) {
+      const id = window.requestIdleCallback(load);
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(load, 1200);
+    return () => window.clearTimeout(id);
   }, [activeEngine, studio]);
 
   // Which stage the scene shows: the carousel for photographers, the light
@@ -799,7 +786,8 @@ export default function ArchiveSite({
   // The home screen ejects the recently updated albums from the field, and a tap opens one.
   const home = !missing && screen.kind === "title";
   const featured = useMemo(() => recent.map((album) => files.findIndex((f) => f.id === album.id)).filter((index) => index >= 0), [recent, files]);
-  const hoveredRecent = home && hoverFile >= 0 ? recent.find((album) => album.id === files[hoverFile]?.id) : undefined;
+  const [preview, setPreview] = useState(-1);
+  const featuredFile = files[preview >= 0 && featured.includes(preview) ? preview : featured.includes(hoverFile) ? hoverFile : featured[0]];
   useEffect(() => {
     activeEngine?.setFeatured(home ? featured : []);
     if (!home) setHoverFile(-1);
@@ -886,7 +874,7 @@ export default function ArchiveSite({
       sub: t("settingLanguageSub"),
       text: ["album3d.settingLanguage", "album3d.settingLanguageSub"],
       value: locale === "zh" ? "中文" : "English",
-      adjust: () => router.replace(pathname, { locale: locale === "zh" ? "en" : "zh", scroll: false }),
+      adjust: () => router.replace(pathname + location.search + location.hash, { locale: locale === "zh" ? "en" : "zh", scroll: false }),
       run: () => undefined
     },
     {
@@ -980,7 +968,7 @@ export default function ArchiveSite({
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (indexOpen || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isTyping(e.target, e.key)) return;
+      if (isTyping(e.target, e.key) || e.isComposing || document.querySelector('[role="dialog"]:not([inert])')) return;
       if (e.key === "Escape") {
         if ((screen.kind === "title" && !missing) || onSetup) return;
         e.preventDefault();
@@ -1033,11 +1021,12 @@ export default function ArchiveSite({
       // The login screen's form and menu, and the Dashboard's, take their own keys.
       if (screen.kind === "login" || studio) return;
       if (mode === "table" && albumHere && albumHere.photos.length > 0) {
-        const columnsAcross = tableColumns(window.innerWidth, window.innerHeight);
+        const grid = document.querySelector<HTMLElement>("[data-print-grid]");
+        const columnsAcross = grid?.offsetWidth ? gridCols : tableColumns(window.innerWidth, window.innerHeight);
         const moves: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columnsAcross, ArrowDown: columnsAcross };
         if (e.key in moves) {
           e.preventDefault();
-          clearFocus();
+          if (!(e.target as Element)?.closest?.("[data-print-grid]")) clearFocus();
           onPrint(tableFocus + moves[e.key], false);
         } else if (e.key === "Enter" && !isInteractive(e.target)) {
           e.preventDefault();
@@ -1079,15 +1068,15 @@ export default function ArchiveSite({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [indexOpen, canIndex, mode, files.length, step, back, activeMenu, settings, menuFocus, screen, missing, onSetup, focusPhotographer, switchPhotographer, ownArchive, openDetail, albumHere, tableFocus, onPrint, stepPhoto, go, openTable, lane]);
+  }, [indexOpen, canIndex, mode, files.length, step, back, activeMenu, settings, menuFocus, screen, missing, onSetup, focusPhotographer, switchPhotographer, ownArchive, openDetail, albumHere, tableFocus, gridCols, onPrint, stepPhoto, go, openTable, lane]);
 
   const key = useCallback(
     (name: "move" | "confirm" | "back" | "sides" | "alt") => ({ move: "↑ ↓", confirm: "ENTER", back: "ESC", sides: "← →", alt: "/" })[name],
     []
   );
   const stage = useMemo(
-    () => ({ engine: activeEngine, go, path: screenPath, back, key, touch, setDirty, preview: visitorPreview, setPreview: setVisitorPreview }),
-    [activeEngine, go, back, key, touch, setDirty, visitorPreview]
+    () => ({ engine: activeEngine, go, path: screenPath, back, key, touch, setDirty, setBackHandler, preview: visitorPreview, setPreview: setVisitorPreview }),
+    [activeEngine, go, back, key, touch, setDirty, setBackHandler, visitorPreview]
   );
   const fieldPick = useMemo((): FieldPick | null => {
     if ((!studioHome && !ownArchive) || missing) return null;
@@ -1118,7 +1107,6 @@ export default function ArchiveSite({
   }, [studioHome, ownArchive, missing, asking, files, columnIndex, here, status, hoverFile, selected, openDetail, choose, step]);
 
   // ----------------------------------------------------------------- render --
-  const altTitle = file?.altTitle && file.altTitle !== file.title ? file.altTitle : "";
   const metaLabel = "font-meta text-[0.625rem] uppercase tracking-[0.16em] text-fg-subtle";
   const square = "grid h-11 w-11 shrink-0 place-items-center text-2xl transition hover:bg-accent-surface";
   // Above the heading's right end, so the heading keeps its line breaks in editing mode.
@@ -1171,11 +1159,10 @@ export default function ArchiveSite({
 
   const studyHeader = mode === "study";
   const phoneCreator = touch && (screen.kind === "sharepost" || (screen.kind === "cosplan" && screen.step === "board"));
-  // Without WebGL a page of plain links covers the scene. The header stays
-  // above it and usable; everything behind it leaves the keyboard order.
-  const fallback = (status === "unsupported" || status === "lost") && !phoneCreator && (creator || (mode !== "booking" && !studio));
-  // An album's address lists it first, then the rest of its photographer's; a photographer's lists theirs first.
-  const fallbackRank = (f: ArchiveFile) => (f === files[fileIndex] ? 0 : f.column === columnIndex ? 1 : 2);
+  // Lists, menus and the photo viewer work with HTML alone. Only the easel
+  // and the exploded 360° view need a replacement when WebGL is unavailable.
+  const flat = status === "unsupported" || status === "lost";
+  const fallback = flat && ((creator && !phoneCreator) || studyHeader);
 
   return (
     <AlbumPhotosContext.Provider value={setAlbum}>
@@ -1185,13 +1172,16 @@ export default function ArchiveSite({
       ref={rootRef}
       className={`${styles.root} album3d relative h-dvh w-full bg-page text-fg ${palette?.className ?? ""}`}
       style={palette?.style}
-      data-leaving={leaving}
+      aria-busy={navigating || undefined}
       data-backdrop={backdrop || undefined}
+      data-flat={flat || undefined}
+      data-dialog-portal-root=""
     >
       {/* Inside the root, so the editor takes the page's palette. */}
       <EditTextProvider editing={canEditText && editingText}>
       <div
         aria-hidden="true"
+        hidden={htmlPrints}
         className={`${styles.stage} absolute inset-0 transition-opacity duration-500 motion-reduce:transition-none ${ready ? "opacity-100" : "opacity-0"}`}
       >
         <canvas ref={canvasRef} className="block h-full w-full touch-none select-none" />
@@ -1209,95 +1199,90 @@ export default function ArchiveSite({
         />
       )}
 
-      {(status === "loading" || asking) && (
+      {(navigating || (status === "loading" && !waiting)) && <span role="status" className={styles.routePending}><span className="sr-only">{t("loading")}</span></span>}
+      {asking && (
         <p role="status" className="font-meta absolute inset-0 flex items-center justify-center text-xs uppercase tracking-[0.2em] text-fg-subtle">
           {t("loading")}
         </p>
       )}
 
       {(!studyHeader || fallback) && (
-        <header className={`pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 px-[var(--edge)] pt-4 sm:gap-4 wide:pt-9 ${fallback ? "z-30 bg-page pb-3" : "z-10"}`}>
-          <div className="pointer-events-auto flex items-start gap-10">
+        <header
+          onClickCapture={(event) => {
+            if (!dirtyRef.current || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const link = (event.target as Element).closest("a");
+            if (link && link.href !== location.href && !confirmExit()) event.preventDefault();
+          }}
+          className={`${styles.header} pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-1 px-[var(--edge)] pt-4 sm:gap-4 wide:items-start wide:pt-9 ${fallback ? "z-30 bg-page pb-3" : "z-10"}`}
+        >
+          <div className="pointer-events-auto flex min-w-0 items-center wide:items-start">
             {(screen.kind !== "title" || missing) && mode !== "detail" && !onSetup && (
               <button
                 type="button"
                 onClick={back}
                 aria-label={t("back")}
                 title={t("back")}
-                className="-ml-3 -mr-7 -mt-2 inline-flex min-h-11 min-w-10 items-center justify-center text-xl transition hover:text-accent-text wide:mt-0"
+                className="-ml-3 inline-flex h-11 w-11 shrink-0 items-center justify-center text-xl transition hover:text-accent-text wide:mr-3"
               >
                 <span aria-hidden="true">←</span>
               </button>
             )}
-            <Link href={screenPath({ kind: "title" })} scroll={false} className="block leading-none">
-              <span className="block text-xl font-extrabold uppercase tracking-[-0.02em] max-[379px]:text-lg wide:text-4xl">{t("brandTop")}</span>
-              <span className="mt-1 block text-[0.5625rem] font-semibold uppercase tracking-[0.08em] text-fg-muted wide:text-xs">{t("brandMiddle")}</span>
+            <Link href={screenPath({ kind: "title" })} scroll={false} className="flex min-h-11 min-w-0 shrink-0 flex-col justify-center whitespace-nowrap leading-none">
+              <span className="block text-xl font-extrabold uppercase tracking-[-0.02em] max-[379px]:text-lg max-[359px]:text-[0.875rem] wide:text-4xl">{t("brandTop")}</span>
+              <span className="mt-1 block text-[0.5625rem] font-semibold uppercase tracking-[0.08em] text-fg-muted max-[415px]:sr-only wide:text-xs">{t("brandMiddle")}</span>
             </Link>
-            <nav aria-label={t("crumbLabel")} className="hidden pt-1.5 wide:block">
-              <ol className="font-meta flex flex-wrap items-center gap-x-2 text-[0.625rem] uppercase tracking-[0.14em] text-fg-subtle">
+            <nav aria-label={t("crumbLabel")} className="ml-8 hidden min-w-0 pt-1.5 wide:block">
+              <ol className="font-meta flex items-center gap-x-2 text-[0.625rem] uppercase tracking-[0.14em] text-fg-subtle">
                 {crumbs.map((crumb, i) => (
-                  <li key={`${crumb.label}-${i}`} className="flex items-center gap-2">
+                  <li key={`${crumb.label}-${i}`} className="flex min-w-0 items-center gap-2">
                     {i > 0 && <span aria-hidden="true">/</span>}
                     {crumb.href ? (
-                      <Link href={crumb.href} scroll={false} className="inline-flex min-h-7 items-center hover:text-fg">{crumb.label}</Link>
+                      <Link href={crumb.href} title={crumb.label} scroll={false} className="truncate leading-8 hover:text-fg">{crumb.label}</Link>
                     ) : (
-                      <span aria-current="page" className="inline-flex min-h-7 items-center text-fg">{crumb.label}</span>
+                      <span aria-current="page" title={crumb.label} className="truncate leading-8 text-fg">{crumb.label}</span>
                     )}
                   </li>
                 ))}
               </ol>
             </nav>
           </div>
-          <nav aria-label={t("headerControls")} className="pointer-events-auto flex items-center justify-end gap-1 max-[379px]:gap-0.5 sm:gap-3">
+          <nav aria-label={t("headerControls")} className="pointer-events-auto flex shrink-0 items-center justify-end gap-1 max-[379px]:gap-0 lg:gap-3">
             {canIndex && (
               <button
                 type="button"
-                onClick={() => setIndexOpen(true)}
+                onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setIndexOpen(true); }}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 px-2 text-xs font-semibold uppercase tracking-[0.1em] transition hover:text-accent-text max-sm:px-0"
               >
                 <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <circle cx="9.5" cy="6.5" r="4.5" />
                   <path d="m6.2 9.8-4.7 4.7" />
                 </svg>
-                <span className="hidden sm:inline">{t("index")}</span>
-                <span className="sr-only sm:hidden">{t("index")}</span>
-                <kbd className="font-meta hidden border border-border-strong px-1 text-[0.625rem] font-normal sm:inline">/</kbd>
+                <span className="max-lg:sr-only">{t("index")}</span>
+                <kbd className="font-meta hidden border border-border-strong px-1 text-[0.625rem] font-normal lg:inline">/</kbd>
               </button>
             )}
-            {viewer ? (
+            {(viewer || screen.kind !== "login") && (
               <Link
-                href={screenPath({ kind: "studio", username: viewer.username, page: "home" })}
+                href={screenPath(viewer ? { kind: "studio", username: viewer.username, page: "home" } : { kind: "login" })}
                 scroll={false}
-                aria-label={t("signedInAs", { name: viewer.name })}
-                title={viewer.name}
-                className="relative inline-flex min-h-11 min-w-11 max-w-40 items-center wide:max-w-80 justify-center gap-2 px-2 text-xs font-semibold uppercase tracking-[0.1em] transition hover:text-accent-text max-sm:px-0"
+                aria-label={viewer ? t("signedInAs", { name: viewer.name }) : t("headerSignIn")}
+                title={viewer?.name ?? t("headerSignIn")}
+                className="relative inline-flex min-h-11 min-w-11 max-w-40 items-center justify-center gap-2 px-2 text-xs font-semibold uppercase tracking-[0.1em] transition hover:text-accent-text max-md:px-0 wide:max-w-60"
               >
-                {/* On phones the name gives way to an account mark with the signed-in dot on its shoulder, so the header's controls all fit. */}
-                <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4 shrink-0 sm:hidden" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="h-[18px] w-[18px] shrink-0 md:hidden" fill="none" stroke="currentColor" strokeWidth="1.5">
                   <circle cx="8" cy="5.5" r="3" />
                   <path d="M2.5 14.5c.8-3 2.9-4.5 5.5-4.5s4.7 1.5 5.5 4.5" />
                 </svg>
-                <i aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-success max-sm:absolute max-sm:right-2.5 max-sm:top-3" />
-                <span className="truncate max-sm:sr-only">{viewer.name}</span>
+                {viewer && <i aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-success max-md:absolute max-md:right-2.5 max-md:top-3" />}
+                <span className="truncate max-md:sr-only">{viewer?.name ?? t("headerSignIn")}</span>
               </Link>
-            ) : screen.kind !== "login" ? (
-              <Link
-                href={screenPath({ kind: "login" })}
-                scroll={false}
-                className="inline-flex min-h-11 items-center px-2 text-xs font-semibold uppercase tracking-[0.1em] transition hover:text-accent-text"
-              >
-                {t("headerSignIn")}
-              </Link>
-            ) : null}
-            <SiteModeSwitch current="3d" compact caption={styles.switchCaption} />
-            {/* Phones keep the header to one row of 44 px controls: language
-                and theme are in Settings, which one button opens. The plain
-                page shown without WebGL has no Settings, so it keeps them. */}
-            <span className={fallback ? "contents" : "contents max-sm:hidden"}>
+            )}
+            <SiteModeSwitch current="3d" compact caption={styles.switchCaption} beforeLeave={confirmExit} />
+            <span className="contents max-sm:hidden">
               <LanguageSwitcher compact />
-              <ThemeToggle label={tc("toggleTheme")} compact />
+              <ThemeToggle label={tc("toggleTheme")} compact onThemeChange={setTheme} />
             </span>
-            {!fallback && screen.kind !== "settings" && (
+            {screen.kind !== "settings" && (
               <Link
                 href={screenPath({ kind: "settings" })}
                 scroll={false}
@@ -1316,6 +1301,10 @@ export default function ArchiveSite({
         </header>
       )}
 
+      {/* One boundary stays mounted while the panels change. A separate
+          fallback per lazy panel briefly replaces even a warm screen with
+          a loading label on the first visit. */}
+      <Suspense fallback={<LoadingPanel />}>
       <div inert={fallback} className="contents">
       {/* ----------------------------------------------------- menu screens -- */}
       {(missing || emptyArchive) && !asking && (
@@ -1348,12 +1337,15 @@ export default function ArchiveSite({
       )}
 
       {mode === "table" && here && file && "slug" in screen && (
-        <TableScreen
+        <PhotoScreens
+          mode="table"
           file={file}
           owner={here.name}
           username={here.username}
           album={albumHere}
-          focus={tableFocus}
+          savedPrint={savedPrint}
+          gridCols={gridCols}
+          setGridCols={setGridCols}
           onFocus={(index) => onPrint(index, false)}
           onOpen={(index) => onPrint(index, true)}
           onBack={back}
@@ -1361,8 +1353,10 @@ export default function ArchiveSite({
         />
       )}
 
+      {mode === "photo" && !albumHere && <LoadingPanel />}
       {mode === "photo" && here && file && albumHere && photoIndex >= 0 && (
-        <PhotoScreen
+        <PhotoScreens
+          mode="photo"
           file={file}
           owner={here.name}
           album={albumHere}
@@ -1375,7 +1369,7 @@ export default function ArchiveSite({
       )}
 
       {!missing && screen.kind === "title" && (
-        <main id="main-content" tabIndex={-1} className={`${styles.menuPanel} outline-none`}>
+        <main id="main-content" tabIndex={-1} className={`${styles.menuPanel} ${styles.home} outline-none`}>
           <p className={metaLabel}>
             {t("archiveLabel")} <span aria-hidden="true" className="mx-2">／</span> {t("menuLabel")}
           </p>
@@ -1388,29 +1382,47 @@ export default function ArchiveSite({
         </main>
       )}
 
-      {/* The albums most recently updated, from any photographer, eject from the field (see the
-          engine's setFeatured). For keyboards and screen readers they are listed here too, out of
-          sight until a link in the list has focus or a card in the field is hovered. */}
-      {home && featured.length > 0 && status === "ready" && (
-        <section aria-labelledby="album3d-recent" className={`${styles.recent} ${hoveredRecent ? "" : "sr-only focus-within:not-sr-only"}`}>
-          <p id="album3d-recent" className={metaLabel}>{t("recentlyUpdated")}</p>
-          {hoveredRecent && <p aria-hidden="true" className="mt-1 text-xs font-bold uppercase">{hoveredRecent.title} · {hoveredRecent.owner}</p>}
-          <ol className={`mt-2 ${hoveredRecent ? "sr-only focus-within:not-sr-only" : ""}`}>
-            {recent.map((album) => {
-              const index = files.findIndex((f) => f.id === album.id);
+      {/* Visible links to the same recent albums the 3D field raises. */}
+      {home && featuredFile && (
+        <section aria-labelledby="album3d-recent" className={styles.recent}
+          onPointerLeave={() => setPreview(-1)}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPreview(-1); }}
+        >
+          <div className="flex items-baseline gap-3">
+            <h2 id="album3d-recent" className={metaLabel}>{t("recentlyUpdated")}</h2>
+            <span aria-hidden="true" className="min-w-0 flex-1 truncate text-right text-xs font-semibold">{featuredFile.title} · {columns[featuredFile.column].name}</span>
+          </div>
+          <ol className="mt-2 flex gap-1.5 overflow-x-auto overscroll-contain">
+            {featured.map((index) => {
+              const album = files[index];
+              const thumb = album.prints[0]?.thumb;
+              const owner = columns[album.column];
               return (
                 <li key={album.id}>
                   <Link
-                    href={screenPath({ kind: "album", username: album.username, slug: album.slug, study: false })}
+                    href={screenPath({ kind: "album", username: owner.username, slug: album.slug, study: false })}
                     scroll={false}
-                    onClick={(e) => {
-                      if (index < 0 || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                      e.preventDefault();
-                      openDetail(index);
-                    }}
-                    className="block py-0.5 text-[0.75rem] font-bold uppercase underline-offset-2 hover:underline focus-visible:underline"
+                    prefetch={false}
+                    onPointerEnter={() => { setPreview(index); void loadBrowser(); }}
+                    onFocus={() => setPreview(index)}
+                    aria-label={`${album.title} · ${owner.name}`}
+                    title={`${album.title} · ${owner.name}`}
+                    className="group relative block h-full overflow-hidden bg-control focus-visible:-outline-offset-2"
                   >
-                    {album.title} · {album.owner}
+                    {thumb && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        ref={(image) => {
+                          if (image) previews.set(thumb, image);
+                          else previews.delete(thumb);
+                        }}
+                        src={thumb}
+                        alt=""
+                        decoding="async"
+                        className="h-full w-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-105"
+                      />
+                    )}
+                    {album === featuredFile && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 bg-accent" />}
                   </Link>
                 </li>
               );
@@ -1514,261 +1526,11 @@ export default function ArchiveSite({
           : ""}
       </p>
 
-      {/* -------------------------------------------------- archive screens -- */}
       {mode === "archive" && !overview && file && column && (
-        <main id="main-content" tabIndex={-1} className="outline-none">
-          <section aria-labelledby="album3d-list-title" className={styles.albumList}>
-            <div className="flex items-center gap-3">
-              <p className={metaLabel}>
-                {t("photographerCount", { current: pad(file.column + 1), total: pad(columns.length) })}
-              </p>
-              {columns.length > 1 && lane < 0 && (
-                <span className="flex">
-                  <button type="button" onClick={() => step("column", -1)} aria-label={t("prevColumn")} className={square}>←</button>
-                  <button type="button" onClick={() => step("column", 1)} aria-label={t("nextColumn")} className={square}>→</button>
-                </span>
-              )}
-            </div>
-            <h1 id="album3d-list-title" className="mt-1 text-[2.25rem] font-extrabold uppercase leading-[0.95] tracking-[-0.04em] [overflow-wrap:anywhere]">
-              {column.name}
-            </h1>
-            <div aria-hidden="true" className={styles.calloutRule} />
-            <ol className="mt-6 grid gap-2">
-              {column.fileIndexes.map((index) => {
-                const album = files[index];
-                if (!album) return null;
-                return (
-                  <li key={album.id}>
-                    <button
-                      type="button"
-                      onClick={() => openDetail(index)}
-                      aria-current={index === selected ? "true" : undefined}
-                      className="flex min-h-[4.5rem] w-full items-center gap-4 border-l-2 border-transparent py-2 pl-3 text-left transition hover:bg-accent-surface aria-[current]:border-fg aria-[current]:bg-fg/5"
-                    >
-                      <span className="h-14 w-14 shrink-0 overflow-hidden bg-control">
-                        {album.prints[0] && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={album.prints[0].thumb} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={`font-bold uppercase leading-tight [overflow-wrap:anywhere] ${index === selected ? "" : "line-clamp-2"}`}>{album.title}</span>
-                        <span className="font-meta mt-1 block text-[0.625rem] uppercase tracking-[0.1em] text-fg-subtle">
-                          {[album.dateLabel || t("noDate"), t("photos", { count: album.photoCount })].join(" · ")}
-                        </span>
-                      </span>
-                      <span aria-hidden="true" className="text-xl">→</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-
-          <section aria-labelledby="album3d-title" className={styles.callout}>
-            <p className="font-meta text-[0.5625rem] uppercase tracking-[0.1em] text-fg-subtle sm:text-xs">
-              {t("archiveLabel")} <span aria-hidden="true" className="mx-1 sm:mx-3">／</span> {column.name}
-            </p>
-            <h1 id="album3d-title" className="mt-3 text-xl font-bold tracking-[0.01em] sm:mt-5 wide:text-[1.75rem]">
-              <button
-                type="button"
-                onClick={() => openDetail(selected)}
-                title={file.title}
-                className="group flex min-h-11 w-full items-center gap-2 text-left"
-              >
-                <Roll value={file.title} className="min-w-0" layer="line-clamp-2 uppercase leading-tight [overflow-wrap:anywhere]" />
-                <span aria-hidden="true" className="ml-auto text-xl transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 wide:ml-12 wide:opacity-0 wide:group-hover:opacity-100">↗</span>
-              </button>
-            </h1>
-            <div aria-hidden="true" className={styles.calloutRule} />
-            <div className={styles.calloutBody}>
-              <div className="mt-3 flex items-baseline justify-between gap-5 wide:mt-5">
-                <p className="min-w-0 text-sm text-fg-muted sm:text-base">{altTitle}</p>
-                <p className="font-meta shrink-0 text-[0.625rem] uppercase tracking-[0.1em] text-fg-subtle">
-                  {file.dateLabel || t("noDate")}
-                </p>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-x-10 wide:mt-12">
-                <button
-                  type="button"
-                  onClick={() => openDetail(selected)}
-                  className="group inline-flex min-h-11 items-center gap-12 text-sm font-medium uppercase tracking-[0.07em] wide:gap-16"
-                >
-                  {t("openFile")}
-                  <span aria-hidden="true" className="text-2xl transition-transform group-hover:translate-x-2 motion-reduce:transition-none">→</span>
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <div className={styles.counter}>
-            <p className={metaLabel}>{t("select")}</p>
-            <p className="mt-1 flex items-baseline gap-3 font-normal wide:mt-4 wide:gap-5">
-              <span className="text-[2.125rem] leading-none wide:text-[3.625rem]">
-                <Rolling value={pad(slot + 1)} />
-              </span>
-              <span aria-hidden="true" className="text-xl font-light text-fg-subtle wide:text-[2rem]">/</span>
-              <span className="text-sm text-fg-muted wide:text-[1.375rem]">{pad(column.fileIndexes.length)}</span>
-            </p>
-          </div>
-
-          <div className={`${styles.fileNav} flex items-center gap-1.5 wide:gap-8`}>
-            <button type="button" onClick={() => step("file", -1)} aria-label={t("prevFile")} className={square}>↑</button>
-            <ol className="flex h-10 items-center gap-0 wide:gap-3">
-              {column.fileIndexes.slice(0, 24).map((index) => (
-                <li key={index}>
-                  <button
-                    type="button"
-                    onClick={() => choose(index)}
-                    aria-label={files[index]?.title ?? ""}
-                    aria-current={index === selected ? "true" : undefined}
-                    className="group relative block h-10 w-3.5 max-sm:w-[1.6875rem]"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`absolute left-1/2 top-1/2 w-0.5 -translate-x-1/2 -translate-y-1/2 transition-all duration-400 ${
-                        index === selected ? "h-8 bg-fg" : "h-3 bg-fg/35 group-hover:h-6 group-hover:bg-accent"
-                      }`}
-                    />
-                  </button>
-                </li>
-              ))}
-            </ol>
-            <button type="button" onClick={() => step("file", 1)} aria-label={t("nextFile")} className={square}>↓</button>
-          </div>
-
-          {columns.length > 1 && lane < 0 && (
-            <div className={`${styles.columnNav} flex items-center gap-2 wide:gap-6`}>
-              <button type="button" onClick={() => step("column", -1)} aria-label={t("prevColumn")} className={square}>←</button>
-              <div className="grid min-w-[6.25rem] gap-1 wide:min-w-36 wide:gap-2">
-                <span className="font-meta text-[0.5rem] uppercase tracking-[0.12em] text-fg-subtle wide:text-[0.625rem]">
-                  {t("photographerCount", { current: pad(file.column + 1), total: pad(columns.length) })}
-                </span>
-                <strong className="max-w-40 truncate text-[0.8125rem] font-normal wide:text-[0.9375rem]">{column.name}</strong>
-              </div>
-              <button type="button" onClick={() => step("column", 1)} aria-label={t("nextColumn")} className={square}>→</button>
-            </div>
-          )}
-
-          <p className={`${styles.hint} font-meta text-[0.625rem] uppercase tracking-[0.08em] text-fg-subtle`}>
-            {touch ? (
-              t("hintTouch")
-            ) : (
-              <>
-                {lane < 0 && (
-                  <>
-                    ← → {t("hintPhotographer")} <span aria-hidden="true" className="mx-3">／</span>{" "}
-                  </>
-                )}
-                ↑ ↓ {t("hintAlbum")}
-                <span aria-hidden="true" className="mx-3">／</span> ENTER {t("hintOpen")}
-                <span aria-hidden="true" className="mx-3">／</span> ESC {t("hintBack")}
-              </>
-            )}
-          </p>
-        </main>
+        <AlbumList columns={columns} files={files} selected={selected} lane={lane} step={step} choose={choose} openDetail={openDetail} />
       )}
-
       {mode === "detail" && file && column && (
-        <main ref={followDetail} id="main-content" tabIndex={-1} className="outline-none" data-follow="detail">
-          <button
-            type="button"
-            onClick={back}
-            className={`${styles.back} z-10 flex min-h-11 items-center gap-2 px-2 text-2xl transition hover:text-accent-text wide:gap-5 wide:px-0`}
-          >
-            <span aria-hidden="true">←</span>
-            <span className="text-[0.625rem] uppercase tracking-[0.1em] wide:text-xs">{t("back")}</span>
-            <kbd className="font-meta ml-4 hidden border border-border-strong p-1 text-[0.625rem] text-fg-subtle wide:inline">ESC</kbd>
-          </button>
-
-          <div className={`${styles.caption} flex items-center justify-between gap-3 wide:block`}>
-            <div>
-              <p title={file.title} className="line-clamp-2 text-[0.9375rem] leading-tight tracking-[-0.03em] [overflow-wrap:anywhere] sm:text-xl wide:max-w-[18rem] wide:text-[2.3rem]">{file.title}</p>
-              <p className="font-meta mt-1 hidden text-[0.5rem] uppercase tracking-[0.18em] text-fg-subtle sm:block wide:mt-2 wide:text-[0.625rem]">
-                {t("archiveLabel")}
-              </p>
-              <p className="font-meta mt-8 hidden text-[0.625rem] uppercase tracking-[0.1em] text-fg-subtle wide:block">
-                {t("dragToInspect")} <span aria-hidden="true" className="ml-4 text-lg">↔</span>
-              </p>
-            </div>
-            <Link
-              href={screen.kind === "album" ? screenPath({ ...screen, study: true }) : pathname}
-              scroll={false}
-              className="inline-flex min-h-11 items-center gap-4 border-fg-subtle text-sm tracking-[0.02em] transition hover:border-accent hover:text-accent-text wide:mt-6 wide:border-b wide:pb-1"
-            >
-              {t("view360")} <span aria-hidden="true" className="text-xl">↗</span>
-            </Link>
-          </div>
-
-          <article aria-labelledby="album3d-detail-title" className={styles.document}>
-            <p className="flex items-center justify-between font-meta text-[0.6875rem] uppercase tracking-[0.14em]">
-              <span>{t("archiveLabel")}</span>
-              <span className="text-[0.5625rem] text-fg-subtle">{column.name}</span>
-            </p>
-            <h1 id="album3d-detail-title" className="mb-2 mt-3 text-[1.6875rem] font-bold leading-[1.12] tracking-[-0.03em] [overflow-wrap:anywhere] wide:mb-3 wide:mt-7 wide:text-[2.5rem]">
-              {file.title}
-            </h1>
-            {altTitle && <p className="text-lg wide:text-[1.4375rem]">{altTitle}</p>}
-            <div aria-hidden="true" className="mt-5 h-0.5 bg-fg wide:mt-7" />
-            <dl className="my-6 grid grid-cols-2 gap-x-10 gap-y-6 wide:my-7">
-              {[
-                [t("metaPhotographer"), column.name],
-                [t("metaDate"), file.dateLabel || t("noDate")],
-                [t("metaLocation"), file.location || t("notRecorded")],
-                [t("metaPrints"), t("photos", { count: file.photoCount })]
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="font-meta text-[0.5625rem] uppercase tracking-[0.08em] text-fg-subtle">{label}</dt>
-                  <dd className="mt-2 text-sm">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            {file.prints.length > 0 && (
-              <>
-                <p className={metaLabel}>{t("contactSheet")}</p>
-                <ul className="mt-3 grid grid-cols-6 gap-1.5">
-                  {file.prints.slice(0, 6).map((print, i) => (
-                    <li key={print.thumb + i} className="aspect-square overflow-hidden bg-control">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={print.thumb} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <div className="mt-7 grid gap-2">
-              <Link
-                href={screenPath({ kind: "table", username: column.username, slug: file.slug })}
-                scroll={false}
-                onClick={(e) => {
-                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  openTable(column.username, file.slug);
-                }}
-                className="inline-flex min-h-12 items-center justify-between gap-4 bg-fg px-5 text-sm font-semibold uppercase tracking-[0.08em] text-page transition hover:bg-accent-text"
-              >
-                {t("openLightTable")}
-                <span className="flex items-center gap-3">
-                  <kbd className="font-meta hidden border border-page/40 px-1 text-[0.625rem] font-normal wide:inline">{key("confirm")}</kbd>
-                  <span aria-hidden="true" className="text-lg">→</span>
-                </span>
-              </Link>
-              <Link
-                href={screen.kind === "album" ? screenPath({ ...screen, study: true }) : pathname}
-                scroll={false}
-                className={`${styles.phoneOnly} min-h-12 items-center justify-between gap-4 border border-border-strong px-5 text-sm font-semibold uppercase tracking-[0.08em] transition hover:border-fg`}
-              >
-                {t("view360")} <span aria-hidden="true" className="text-lg">↗</span>
-              </Link>
-            </div>
-            <p className="font-meta mt-5 flex justify-between text-[0.625rem] uppercase tracking-[0.1em] text-fg-subtle">
-              <span>{t("photographerCount", { current: pad(file.column + 1), total: pad(columns.length) })}</span>
-              <span>
-                {pad(slot + 1, 3)} / {pad(column.fileIndexes.length, 3)}
-              </span>
-            </p>
-          </article>
-        </main>
+        <AlbumDetail columns={columns} files={files} selected={selected} openTable={openTable} flat={flat} />
       )}
 
       {mode === "study" && file && column && (
@@ -1808,7 +1570,7 @@ export default function ArchiveSite({
           onBlur={() => setOfferHeld(false)}
           className="absolute bottom-24 left-1/2 z-30 flex max-sm:bottom-auto max-sm:top-[5.5rem] w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-2 border border-border-strong bg-page/95 px-4 py-3 text-sm"
         >
-          <span className="basis-full sm:basis-auto">{t(offer === "classic" ? "slowNotice" : offer === "device" ? "deviceMotionNotice" : "slowMotionNotice")}</span>
+          <span className="basis-full sm:basis-auto">{t(offer === "classic" ? "slowNotice" : "slowMotionNotice")}</span>
           <button
             type="button"
             onClick={() => (offer === "classic" ? leaveFor("classic", classicTwin(pathname)) : setMotionTo("reduced"))}
@@ -1816,10 +1578,9 @@ export default function ArchiveSite({
           >
             {t(offer === "classic" ? "unsupportedClassic" : "reduceMotion")}
           </button>
-          {/* Kept from the device's ask, the choice is saved; kept while slow, only for this visit. */}
           <button
             type="button"
-            onClick={() => (offer === "device" ? setMotionTo("full") : setOffer(null))}
+            onClick={() => setOffer(null)}
             className="inline-flex min-h-11 items-center border border-border-strong px-4 text-fg-muted transition hover:border-fg hover:text-fg"
           >
             {t(offer === "classic" ? "slowKeep" : "keepFullMotion")}
@@ -1827,46 +1588,20 @@ export default function ArchiveSite({
         </div>
       )}
       </div>
+      </Suspense>
 
-      {(status === "unsupported" || status === "lost") && creator && !phoneCreator && (
-        // The creators can't work without the easel; the classic editor opens the same draft.
+      {fallback && (
         <div className="absolute inset-0 z-20 overflow-y-auto bg-page px-4 pb-10 pt-32 sm:px-8">
           <div className="mx-auto max-w-xl">
             <h2 className="text-xl font-bold">{t(status === "lost" ? "lostTitle" : "unsupportedTitle")}</h2>
-            <p className="mt-1 text-sm text-fg-muted">{t("creatorFallbackHint")}</p>
+            <p className="mt-1 text-sm text-fg-muted">{t(creator ? "creatorFallbackHint" : "unsupportedHint")}</p>
             <button
               type="button"
               onClick={() => leaveFor("classic", classicTwin(pathname))}
               className="mt-4 inline-flex min-h-11 items-center bg-fg px-5 text-sm font-semibold uppercase tracking-[0.08em] text-page"
             >
-              {t("creatorEditClassic")}
+              {t(creator ? "creatorEditClassic" : "unsupportedClassic")}
             </button>
-          </div>
-        </div>
-      )}
-
-      {(status === "unsupported" || status === "lost") && !creator && mode !== "booking" && !studio && (
-        <div className="absolute inset-0 z-20 overflow-y-auto bg-page px-4 pb-10 pt-32 sm:px-8">
-          <div className="mx-auto max-w-4xl">
-            <h2 className="text-xl font-bold">{t(status === "lost" ? "lostTitle" : "unsupportedTitle")}</h2>
-            <p className="mt-1 text-sm text-fg-muted">{t("unsupportedHint")}</p>
-            <button
-              type="button"
-              onClick={() => leaveFor("classic", classicTwin(pathname))}
-              className="mt-4 inline-flex min-h-11 items-center bg-fg px-5 text-sm font-semibold uppercase tracking-[0.08em] text-page"
-            >
-              {t("unsupportedClassic")}
-            </button>
-            <ul className="mt-6 divide-y divide-border border-y border-border">
-              {[...files].sort((a, b) => fallbackRank(a) - fallbackRank(b)).map((f) => (
-                <li key={f.id}>
-                  <Link href={f.href} className="flex min-h-12 items-center gap-4 py-3 hover:bg-fg/5">
-                    <span className={`flex-1 ${fallbackRank(f) ? "font-medium" : "font-bold"}`}>{f.title}</span>
-                    <span className="text-sm text-fg-subtle">{columns[f.column]?.name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
       )}
@@ -1878,11 +1613,6 @@ export default function ArchiveSite({
           onClose={() => setIndexOpen(false)}
           files={files}
           columns={columns}
-          onSelect={(index) => {
-            setIndexOpen(false);
-            if (mode === "archive" && !overview && !backdrop) choose(index);
-            else openDetail(index);
-          }}
           onOpen={(index) => {
             setIndexOpen(false);
             openDetail(index);

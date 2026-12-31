@@ -284,6 +284,28 @@ export function parentScreen(screen: Screen): Screen | null {
   }
 }
 
+/**
+ * The archive's Back button follows actual visits, even across branches.
+ * A turn of the carousel or a step to another print replaces the current
+ * stop. Only a committed URL changes the trail, so a cancelled navigation
+ * or two quick presses can't lose the return address.
+ */
+export function screenTrail(steps: string[], path: string, screen: Screen): string[] {
+  const at = steps.indexOf(path);
+  if (at >= 0) return steps.slice(0, at + 1);
+  const last = parseScreen(steps.at(-1) ?? "");
+  const replace =
+    (last?.kind === "photo" && screen.kind === "photo" && last.username === screen.username && last.slug === screen.slug) ||
+    (last?.kind === "photographer" && screen.kind === "photographer") ||
+    (last?.kind === "albumSelect" && screen.kind === "albumSelect") ||
+    (last?.kind === "login" && screen.kind === "studio");
+  if (replace) return [...steps.slice(0, -1), path];
+  for (let p = last && parentScreen(last); p; p = parentScreen(p)) {
+    if (screenPath(p) === path) return [...steps.slice(0, -1), path];
+  }
+  return [...steps, path];
+}
+
 /** The classic page that shows the same thing as a 3D screen. */
 export function classicTwin(path: string): string {
   const screen = parseScreen(path);

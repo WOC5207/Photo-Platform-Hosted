@@ -13,40 +13,35 @@ export default function WizardStepper({
   stepAriaLabel: (index: number, label: string) => string;
 }) {
   return (
-    <ol className="flex flex-wrap items-center gap-2 border-b border-border pb-4">
+    <ol className="grid grid-cols-2 gap-1.5 border-b border-border pb-3 @xl/wizard:grid-cols-4 @xl/wizard:gap-2 @xl/wizard:pb-4">
       {steps.map((step, index) => {
         const isCurrent = index === currentIndex;
         const isPast = index < currentIndex;
         return (
-          <li key={step.key} className="flex items-center gap-2">
-            {index > 0 && (
-              <span aria-hidden="true" className="text-fg-faint">
-                →
-              </span>
-            )}
+          <li key={step.key} className="min-w-0">
             <button
               type="button"
               aria-current={isCurrent ? "step" : undefined}
               aria-label={stepAriaLabel(index, step.label)}
               disabled={!isPast}
               onClick={() => onStepClick(index)}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-1 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+              className={`inline-flex h-full min-h-11 w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-left text-xs font-semibold transition-colors @xl/wizard:gap-2 @xl/wizard:px-3 @xl/wizard:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
                 isCurrent
-                  ? "bg-accent-surface text-accent-strong"
+                  ? "border-accent bg-accent-surface text-fg"
                   : isPast
-                    ? "border border-border-strong bg-raised text-fg-muted hover:border-accent/30 hover:text-fg"
-                    : "border border-border text-fg-subtle"
+                    ? "border-border-strong bg-raised text-fg-muted hover:border-accent/30 hover:text-fg"
+                    : "border-border text-fg-muted"
               } disabled:cursor-default`}
             >
               <span
                 aria-hidden="true"
-                className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
                   isCurrent ? "bg-accent text-accent-fg" : "bg-control"
                 }`}
               >
-                {index + 1}
+                {isPast ? "✓" : index + 1}
               </span>
-              {step.label}
+              <span className="min-w-0 [overflow-wrap:anywhere]">{step.label}</span>
             </button>
           </li>
         );

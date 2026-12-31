@@ -409,12 +409,12 @@ export function createLightTable(context: {
   function step(dt: number): boolean {
     clock += dt;
     const reduced = context.reduced();
-    const rate = (r: number) => (reduced ? 40 : r);
+    const rate = (r: number) => (reduced ? 1000 : r);
     let moving = false;
 
     // Keep the focused row a little above the middle of the table area.
     const panTarget = Math.max(0, rowOf(focusIndex) - 0.6) * CELL_D;
-    if (!held) damp(pan, panTarget, rate(5), dt);
+    if (!held) damp(pan, panTarget, rate(12), dt);
     if (!held && !settled(pan, panTarget)) moving = true;
     // Rows passing under a drag or a fling get their prints on the way.
     const row = Math.round(pan.value / CELL_D + 0.6);
@@ -447,7 +447,9 @@ export function createLightTable(context: {
       // The print being opened rises while one being put back settles, so
       // stepping between photos trades them rather than cutting.
       const upTarget = focused && raisedTarget ? 1 : 0;
-      damp(slot.up, upTarget, rate(4.4), dt);
+      // A critically damped lift reaches the full-size handoff (99%) in
+      // about 415 ms, independent of display refresh rate.
+      damp(slot.up, upTarget, rate(16), dt);
       if (settled(slot.up, upTarget)) slot.up.value = upTarget;
       else moving = true;
       home(i, pose);
@@ -499,7 +501,8 @@ export function createLightTable(context: {
         reticleSize.set(w, h);
       }
       reticleAt.lerp(pose, k);
-      reticleSize.lerp(new Vector2(w, h), k);
+      reticleSize.x += (w - reticleSize.x) * k;
+      reticleSize.y += (h - reticleSize.y) * k;
       if (reticleAt.distanceTo(pose) > 1e-3 || Math.abs(reticleSize.x - w) > 1e-3) moving = true;
       const shownTarget = raisedTarget ? 0 : 1;
       reticleShown = reduced ? shownTarget : MathUtils.lerp(reticleShown, shownTarget, 1 - Math.exp(-dt * 10));
@@ -669,7 +672,7 @@ export function createLightTable(context: {
       surfaceMaterial.map?.dispose();
       surfaceMaterial.dispose();
       surface.geometry.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

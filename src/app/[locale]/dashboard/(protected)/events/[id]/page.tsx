@@ -42,22 +42,36 @@ export default async function EditEventPage({
   });
   if (!event) notFound();
 
-  const creditProfiles = (await getCreditProfiles(user.id)).map((c) => ({
+  const [profiles, photoPage] = await Promise.all([
+    getCreditProfiles(user.id),
+    getAdminPhotoPage({ eventId: event.id, ownerId: user.id })
+  ]);
+  const creditProfiles = profiles.map((c) => ({
     creditName: c.creditName,
     socialLinks: c.socialLinks.map((s) => ({ platform: s.platform, url: s.url }))
   }));
 
   const pendingCount = event._count.photos;
-  const photoPage = await getAdminPhotoPage({ eventId: event.id, ownerId: user.id });
   const photos: AdminPhoto[] = photoPage?.items ?? [];
 
   return (
-    <div className="flex flex-col gap-8">
-      <EventWorkspaceHeader title={pickText(locale, event.titleEn, event.titleZh)} galleryId={event.id} bookingId={event.bookingEvent?.id} active="gallery" />
+    <div className="flex flex-col gap-4 sm:gap-7">
+      <EventWorkspaceHeader
+        title={pickText(locale, event.titleEn, event.titleZh)}
+        galleryId={event.id}
+        bookingId={event.bookingEvent?.id}
+        active="gallery"
+        preview={event.published && (
+          <Link
+            href={ownerBasePath(user.username) + "/gallery/" + event.slug}
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-4"
+          >
+            {t("viewPublic")}
+          </Link>
+        )}
+      />
 
-      {event.published ? (
-        <Link href={ownerBasePath(user.username) + "/gallery/" + event.slug} className="inline-flex min-h-11 items-center self-start font-semibold text-accent underline underline-offset-4">{t("viewPublic")}</Link>
-      ) : (
+      {!event.published && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-accent/35 bg-accent-surface px-4 py-3.5">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-fg">{t("draftBannerTitle")}</p>
@@ -85,11 +99,14 @@ export default async function EditEventPage({
         className="scroll-mt-6 flex flex-col gap-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t("photos")}</h2>
+          <h2 className="flex items-baseline gap-2 text-lg font-semibold">
+            {t("photos")}
+            <span className="font-meta text-sm font-normal text-fg-muted">{photoPage?.total ?? 0}</span>
+          </h2>
           <Link
             href={`/dashboard/events/${event.id}/photos`}
             data-tour="add-photos"
-            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-fg px-4 py-2 text-sm font-semibold text-page transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40 max-sm:min-h-11"
+            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-fg px-4 py-2 text-sm font-semibold text-page transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/40"
           >
             {pendingCount > 0
               ? t("resumePhotos", { count: pendingCount })

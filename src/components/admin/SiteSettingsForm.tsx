@@ -592,7 +592,7 @@ export default function SiteSettingsForm({
                             ? t("dashboardAppearancePlatform")
                             : t("dashboardAppearanceMatch")}
                         </span>
-                        <span className="mt-1 block text-xs leading-relaxed text-fg-subtle">
+                        <span className="mt-1 block text-xs leading-relaxed text-fg-muted">
                           {mode === "PLATFORM"
                             ? t("dashboardAppearancePlatformHint")
                             : t("dashboardAppearanceMatchHint")}
@@ -688,7 +688,7 @@ export default function SiteSettingsForm({
                         ? t("homeStreamLayoutGrid")
                         : t("homeStreamLayoutCollage")}
                     </span>
-                    <span className="mt-1 block text-xs leading-relaxed text-fg-subtle">
+                    <span className="mt-1 block text-xs leading-relaxed text-fg-muted">
                       {layout === "GRID"
                         ? t("homeStreamLayoutGridHint")
                         : t("homeStreamLayoutCollageHint")}

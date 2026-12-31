@@ -120,7 +120,7 @@ export default async function LotteryPage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold">{t("shareLink")}</p>
           {(!settings.lotteryEnabled || !event.lotteryEnabled) && (
-            <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-fg-subtle">
+            <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs text-fg">
               {tb("offPublicly")}
             </span>
           )}

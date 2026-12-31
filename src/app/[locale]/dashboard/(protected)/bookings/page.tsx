@@ -92,7 +92,7 @@ export default async function AdminBookingsPage() {
         >
           <p>{ts("groupBookingHint")}</p>
           <Link href="/dashboard/settings?section=features" className="font-semibold text-accent underline underline-offset-4">
-            {ts("featuresSectionTitle")} →
+            {ts("settingsTabFeatures")} →
           </Link>
         </div>
       )}

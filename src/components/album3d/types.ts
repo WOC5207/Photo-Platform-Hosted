@@ -1,6 +1,11 @@
 /** Data handed from the server page to the 3D album archive. */
 
 import type { CSSProperties } from "react";
+import type { GalleryPhotoData } from "@/lib/galleryPhoto";
+import type { AlbumPhoto } from "@/lib/photoUrls";
+
+// The stage tests and renders into the same WebGL2 context.
+export const STAGE_CONTEXT = { antialias: true, powerPreference: "high-performance" } as const;
 
 /**
  * What the poster easel's pick() adds to a rail card's or a layer's index.
@@ -73,34 +78,19 @@ export interface OwnerPalette {
   dashboard: boolean;
 }
 
-/** One photo of an album, for the light table and the photo screen. */
-export interface TablePhoto {
-  id: string;
-  thumb: string;
-  med: string;
-  full: string;
-  /** The 3840 px size, or "" when the photo has none. */
-  xl: string;
-  /** The blurred stand-in (base64 WebP) shown while it loads, if it has one. */
-  placeholder: string | null;
-  width: number;
-  height: number;
-  caption: string;
-  comment: string;
-  socialLinks: { name: string; label: string; url: string }[];
-  exif: { gear: string; focalLength: string; exposure: string; date: string };
-}
-
-/** An album's photos, loaded by the /photos layout of that album. */
-export interface AlbumPhotos {
+/** The light table receives the album id once, then expands the image URLs locally. */
+export interface AlbumFeed {
+  eventId: string;
   username: string;
   slug: string;
-  photos: TablePhoto[];
+  photos: GalleryPhotoData[];
   /** Photos past the light table's limit, left to the classic page. */
   more: number;
   /** The album's cover photo, which its owner can change from the photo screen. */
   coverId: string | null;
 }
+
+export type AlbumPhotos = Omit<AlbumFeed, "photos"> & { photos: AlbumPhoto[] };
 
 // Layout shared by the scene and the HUD, so 3D objects and HTML panels line
 // up. Fractions of the viewport unless noted.

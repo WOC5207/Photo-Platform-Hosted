@@ -26,9 +26,11 @@ function effectiveTheme(): Theme {
  */
 export default function ThemeToggle({
   label,
+  onThemeChange,
   compact = false
 }: {
   label: string;
+  onThemeChange?: (theme: Theme) => void;
   /** A smaller box on phones, matching a compact LanguageSwitcher. */
   compact?: boolean;
 }) {
@@ -62,6 +64,7 @@ export default function ThemeToggle({
       // Theme switching still works when browser storage is unavailable.
     }
     setTheme(next);
+    onThemeChange?.(next);
   }
 
   return (

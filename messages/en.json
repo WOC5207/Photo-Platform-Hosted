@@ -66,6 +66,8 @@
     "copyError": "Could not copy. Select and copy the contact value above."
   },
   "eventWorkspace": {
+    "recentEvent": "Recently edited",
+    "pendingUpload": "Unfinished upload",
     "listTitle": "Events",
     "listDescription": "One event, from preparation to delivery. Manage its gallery, booking page, booked slots, and equipment in one workspace.",
     "newEvent": "New event",
@@ -187,6 +189,8 @@
     "label": "Language"
   },
   "home": {
+    "searchError": "Search is unavailable. Please try again.",
+    "retrySearch": "Try again",
     "emptyPortfolioTitle": "The contact sheet is still being prepared",
     "emptyPortfolioOwnerHint": "Create and publish your first gallery to make this page ready for visitors.",
     "emptyPortfolioVisitorHint": "This photographer has not published a gallery yet.",
@@ -809,6 +813,7 @@
     "homeWeightOption": "Weight {weight}",
     "homeWeightLargest": "{weight} — Largest",
     "saveHomeWeight": "Save homepage size",
+    "photoPreviewAlt": "Preview of photo {number}",
     "photoSectionAttribution": "{term} & caption",
     "photoCreditCount": "{count, plural, =1 {1 credit} other {# credits}}",
     "photoNoCredits": "No credits",
@@ -1227,6 +1232,9 @@
     "accountsLink": "Accounts"
   },
   "gallery": {
+    "filter": "Title, place or date",
+    "results": "{count, plural, one {# album} other {# albums}}",
+    "noMatches": "No albums match your search.",
     "paginationLabel": "Album pages",
     "previousPage": "Previous page",
     "nextPage": "Next page",
@@ -1649,6 +1657,9 @@
     }
   },
   "directory": {
+    "cosplanShort": "Cosplan",
+    "sharingPosterShort": "Sharing poster",
+    "tools": "Poster tools",
     "title": "Photographers",
     "subtitle": "Browse the photographers hosted here.",
     "searchPlaceholder": "Search photographers…",
@@ -2204,6 +2215,11 @@
     "hintOpen": "access",
     "hintTouch": "Swipe to browse · tap the raised card to access it",
     "announce": "{title} by {owner}, album {current} of {total}",
+    "allPhotographers": "All photographers",
+    "resetFilters": "Reset filters",
+    "loadFailed": "Couldn’t load this photo.",
+    "retryPhoto": "Try again",
+    "toggleControls": "Show or hide photo controls",
     "indexDirectory": "Pinhaoshe / archive directory",
     "indexSubtitle": "Search every album",
     "close": "Close",
@@ -2232,11 +2248,10 @@
     "slowNotice": "This site is running slowly on this device.",
     "slowKeep": "Stay here",
     "slowMotionNotice": "The 3D site is running slowly on this device. Less motion may help.",
-    "deviceMotionNotice": "Your device asks for less motion. The 3D site plays full motion unless you turn it down.",
     "reduceMotion": "Reduce motion",
     "keepFullMotion": "Keep full motion",
     "lostTitle": "The interactive view stopped working",
-    "unsupportedHint": "Here is the same archive as a list.",
+    "unsupportedHint": "The 360° view needs WebGL. You can still see every photo in the classic gallery.",
     "empty": "No albums yet.",
     "emptyHint": "Albums appear here once photographers publish them.",
     "dragToInspect": "Drag to inspect",

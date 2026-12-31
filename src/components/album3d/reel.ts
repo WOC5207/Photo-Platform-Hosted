@@ -721,7 +721,7 @@ export function createReel(context: {
       box.dispose();
       matTexture.dispose();
       for (const material of [trackMaterial, matMaterial, edgeMaterial, bodyMaterial, tickMaterial, accentMaterial, beamMaterial]) material.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

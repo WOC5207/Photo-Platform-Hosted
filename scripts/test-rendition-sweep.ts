@@ -30,6 +30,8 @@ async function main() {
   // Imported after PHOTOS_DIR is set, as the app reads it at call time anyway.
   const { RENDITION_VERSION, eventDir, photoUrls } = await import("../src/lib/images");
   const { refreshStaleRenditions } = await import("../src/lib/renditionWorker");
+  const { galleryPhoto, galleryPhotoSelect } = await import("../src/lib/galleryPhoto");
+  const { albumPhotos } = await import("../src/lib/photoUrls");
 
   const owner = await prisma.user.create({
     data: {
@@ -103,6 +105,20 @@ async function main() {
         photoUrls(event.id, narrow.id, narrowAfter).xl === "",
       `version=${narrowAfter.renditionVersion}`
     );
+    // Exercise the same compact data and URL expansion used by both viewers.
+    const rows = await prisma.photo.findMany({ where: { eventId: event.id }, select: galleryPhotoSelect });
+    const feed = rows.map(galleryPhoto);
+    const photos = albumPhotos(event.id, feed);
+    const large = photos.find((photo) => photo.id === wide.id);
+    report(
+      "the gallery feed carries previews and recreates only available sizes in the browser",
+      large?.xl === photoUrls(event.id, wide.id, wideAfter).xl &&
+        large.placeholder === wideAfter.placeholder &&
+        photos.find((photo) => photo.id === narrow.id)?.xl === "" &&
+        !JSON.stringify(feed).includes("/api/images/"),
+      `${photos.length} photos, ${photos.filter((photo) => photo.xl).length} with xl`
+    );
+
     const added = wideAfter.bytes - wide.bytes + (narrowAfter.bytes - narrow.bytes);
     report(
       "the extra bytes are charged to the photo and the owner's storage",

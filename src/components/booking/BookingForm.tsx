@@ -21,6 +21,7 @@ import {
 } from "./classes";
 import { SeatPips } from "./archive";
 import styles from "./Archive.module.css";
+import { CART_LIMIT, useBookingStep } from "./useBookingStep";
 
 export interface PublicSlot {
   id: string;
@@ -39,8 +40,6 @@ export interface PublicDay {
 }
 
 type CartSlot = PublicSlot & { date: string };
-
-const CART_LIMIT = 20;
 
 function dayLabel(date: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, {
@@ -71,8 +70,8 @@ export default function BookingForm({
     BookingFormState,
     FormData
   >(createBooking, {});
-  const [step, setStep] = useState<"slots" | "review">("slots");
   const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
+  const { step, setStep } = useBookingStep(selectedSlotIds.length, pending, state);
   const [subjectsBySlot, setSubjectsBySlot] = useState<Record<string, string>>(
     {}
   );
@@ -158,7 +157,7 @@ export default function BookingForm({
     });
   }
 
-  const errorMessage = state.error
+  const errorMessage = state.error && (!state.failedSlotId || selectedSlotIds.includes(state.failedSlotId))
     ? {
         validation: t("errorValidation"),
         slotFull: t("errorSlotFull"),
@@ -179,6 +178,8 @@ export default function BookingForm({
           <p className={metaLabel}>{t3("bookedKicker")}</p>
           <h2
             id="booking-complete"
+            data-booking-step="complete"
+            tabIndex={-1}
             className="mt-2 text-2xl font-extrabold uppercase tracking-[-0.03em] sm:text-3xl"
           >
             {t("batchConfirmedTitle")}
@@ -187,7 +188,7 @@ export default function BookingForm({
             {t("batchConfirmedHint", { count: state.bookings.length })}
           </p>
         </div>
-        <ol className={`${styles.board} grid gap-4 p-4 sm:p-6`}>
+        <ol className={`${styles.board} grid gap-3 p-2 sm:gap-4 sm:p-6`}>
           {state.bookings.map((booking, index) => {
             const slot = slotById.get(booking.slotId);
             return (
@@ -249,7 +250,7 @@ export default function BookingForm({
   ] as const;
 
   return (
-    <form action={formAction} className="flex flex-col gap-6">
+    <form action={formAction} aria-busy={pending} className="flex min-w-0 flex-col gap-4 sm:gap-6">
       <input type="hidden" name="eventToken" value={eventToken} />
       {selectedSlotIds.map((slotId) => (
         <input key={slotId} type="hidden" name="slotIds" value={slotId} />
@@ -268,16 +269,16 @@ export default function BookingForm({
                 ? setStep("slots")
                 : selectedSlotIds.length > 0 && setStep("review")
             }
-            disabled={item.key === "review" && selectedSlotIds.length === 0}
+            disabled={pending || (item.key === "review" && selectedSlotIds.length === 0)}
             aria-current={step === item.key ? "step" : undefined}
-            className={`flex min-h-12 items-baseline gap-3 py-3 pr-2 text-left transition-colors disabled:opacity-40 ${
+            className={`flex min-h-12 items-baseline gap-2 py-3 pr-1 text-left transition-colors disabled:cursor-not-allowed sm:gap-3 ${
               step === item.key ? "text-fg" : "text-fg-subtle hover:text-fg"
             }`}
           >
             <span className="font-meta text-[0.6875rem] tracking-[0.14em]">
               {pad(index + 1)}
             </span>
-            <span className="text-sm font-semibold uppercase tracking-[0.06em]">
+            <span className="text-xs font-semibold uppercase tracking-[0.04em] sm:text-sm">
               <span className="sr-only">{t("step", { number: index + 1 })}: </span>
               {item.label}
             </span>
@@ -295,11 +296,13 @@ export default function BookingForm({
         <div className={`${styles.rise} flex flex-col gap-5`}>
           <fieldset
             aria-labelledby="booking-choose-slots"
-            className="flex flex-col gap-4"
+            className="flex min-w-0 flex-col gap-3 sm:gap-4"
           >
             <div>
               <h2
                 id="booking-choose-slots"
+                data-booking-step="slots"
+                tabIndex={-1}
                 className="text-xl font-bold uppercase tracking-[-0.01em]"
               >
                 {t("chooseSlots")}
@@ -329,16 +332,19 @@ export default function BookingForm({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => setActiveDayId(day.id)}
                       onKeyDown={(event) => handleTabKeyDown(event, index)}
-                      className={`font-meta inline-flex min-h-11 items-center gap-2 px-3 text-[0.6875rem] uppercase tracking-[0.1em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                      className={`font-meta relative inline-flex min-h-11 items-center justify-center gap-1 border px-2 text-[0.6875rem] uppercase tracking-[0.04em] transition-colors focus-visible:outline-none sm:px-3 focus-visible:ring-2 focus-visible:ring-accent/40 ${
                         selected
-                          ? "bg-fg text-page"
-                          : "border border-border-strong hover:border-fg"
+                          ? "border-fg bg-fg text-page"
+                          : "border-border-strong hover:border-fg"
                       }`}
                     >
                       {dayLabel(day.date, locale)}
+                      {!day.slots.some((slot) => slot.remaining > 0) && (
+                        <span className="text-[0.625rem] normal-case">{t("full")}</span>
+                      )}
                       {cartCount > 0 && (
                         <span
-                          className="bg-accent px-1 text-[0.625rem] text-accent-fg"
+                          className="absolute -right-1 -top-1.5 min-w-4 bg-accent px-1 text-[0.6875rem] text-accent-fg"
                           aria-label={t("selectedOnDay", { count: cartCount })}
                         >
                           {cartCount}
@@ -358,10 +364,10 @@ export default function BookingForm({
                   ? `${tabsId}-tab-${days.findIndex((day) => day.id === activeDay.id)}`
                   : undefined
               }
-              className={`${styles.board} p-4 sm:p-6`}
+              className={`${styles.board} p-2 sm:p-6`}
             >
               {activeDay && (
-                <p aria-hidden="true" className="font-meta text-xs uppercase tracking-[0.14em]">
+                <p aria-hidden="true" className={`font-meta text-xs uppercase tracking-[0.14em] ${days.length > 1 ? "max-sm:hidden" : ""}`}>
                   {dayLabel(activeDay.date, locale)}
                   <span className="mt-2 block h-[2px] w-8 bg-accent" />
                 </p>
@@ -373,7 +379,7 @@ export default function BookingForm({
               ) : (
                 <ul
                   key={activeDay.id}
-                  className={`${styles.rise} mt-5 grid gap-4 sm:grid-cols-2`}
+                  className={`${styles.rise} grid gap-2 sm:mt-5 sm:grid-cols-2 sm:gap-4`}
                 >
                   {activeDay.slots.map((slot) => {
                     const full = slot.remaining === 0;
@@ -391,9 +397,9 @@ export default function BookingForm({
                           }
                           data-full={full ? "" : undefined}
                           onClick={() => toggleSlot(slot.id)}
-                          className={`${styles.tile} flex min-h-[8.5rem] w-full flex-col items-stretch gap-1 py-4 pl-6 pr-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed`}
+                          className={`${styles.tile} flex min-h-20 w-full scroll-mt-24 scroll-mb-40 flex-col items-stretch gap-1 py-2.5 pl-4 pr-3 text-left sm:min-h-[8.5rem] sm:py-4 sm:pl-6 sm:pr-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed`}
                         >
-                          <span className="font-meta min-h-4 text-[0.625rem] uppercase tracking-[0.12em] text-accent-text">
+                          <span className="font-meta text-[0.6875rem] uppercase tracking-[0.08em] text-accent-text empty:max-sm:hidden sm:min-h-4">
                             {slot.pricePerPerson
                               ? t("pricePerPersonDisplay", {
                                   price: slot.pricePerPerson
@@ -401,7 +407,7 @@ export default function BookingForm({
                               : ""}
                           </span>
                           <span className="flex items-center justify-between gap-3">
-                            <span className="font-meta text-2xl tracking-[0.02em]">
+                            <span className="font-meta text-base tracking-[0.02em] min-[400px]:text-xl sm:text-2xl">
                               {slotTime(slot)}
                             </span>
                             {selected ? (
@@ -424,7 +430,7 @@ export default function BookingForm({
                               {slot.description}
                             </span>
                           )}
-                          <span className="mt-auto flex items-center justify-between gap-3 pt-3">
+                          <span className="mt-auto flex items-center justify-between gap-3 pt-0.5 sm:pt-3">
                             <SeatPips left={slot.remaining} total={slot.capacity} />
                             <span
                               className={`font-meta ml-auto shrink-0 text-[0.625rem] uppercase tracking-[0.14em] ${
@@ -436,7 +442,7 @@ export default function BookingForm({
                                 : t("slotsLeft", { count: slot.remaining })}
                             </span>
                           </span>
-                          <span className="sr-only">{t("addToCart")}</span>
+                          {!full && <span className="sr-only">{t(selected ? "remove" : "addToCart")}</span>}
                         </button>
                       </li>
                     );
@@ -448,20 +454,20 @@ export default function BookingForm({
 
           {/* On phones the empty tray would cover a fifth of the slot list, so it
               arrives with the first chosen slot. */}
-          <div className={`sticky bottom-3 z-10 shadow-[0_14px_36px_-12px_rgb(0_0_0/0.35)] ${selectedSlotIds.length === 0 ? "max-sm:hidden" : ""}`}>
-            <p className={`${styles.trayPlate} font-meta px-4 py-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.16em]`}>
+          <div className={`sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 shadow-[0_14px_36px_-12px_rgb(0_0_0/0.35)] ${selectedSlotIds.length === 0 ? "max-sm:hidden" : ""}`}>
+            <p className={`${styles.trayPlate} font-meta hidden px-4 sm:block py-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.16em]`}>
               {t3("trayLabel", {
                 count: pad(selectedSlotIds.length),
                 max: CART_LIMIT
               })}
             </p>
-            <div className="flex flex-col gap-3 border border-t-0 border-border-strong bg-raised/95 p-3 backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center justify-between gap-2 border border-border-strong bg-raised p-2 sm:gap-3 sm:border-t-0 sm:p-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">
+                <p role="status" className="text-xs font-semibold sm:text-sm">
                   {t("cartCount", { count: selectedSlotIds.length })}
                 </p>
                 {selectedSlots.length > 0 && (
-                  <ul className="mt-1.5 flex flex-wrap gap-1">
+                  <ul className="mt-1.5 hidden max-h-20 flex-wrap gap-1 overflow-y-auto overscroll-contain sm:flex">
                     {selectedSlots.map((slot) => (
                       <li
                         key={slot.id}
@@ -479,7 +485,7 @@ export default function BookingForm({
                   className={`mt-1 text-xs ${
                     cartAtLimit
                       ? "font-semibold text-warning"
-                      : "text-fg-subtle max-sm:hidden"
+                      : "text-fg-muted max-sm:hidden"
                   }`}
                 >
                   {cartAtLimit
@@ -490,13 +496,8 @@ export default function BookingForm({
               <button
                 type="button"
                 disabled={selectedSlotIds.length === 0}
-                onClick={() => {
-                  setStep("review");
-                  requestAnimationFrame(() =>
-                    document.getElementById("booking-review")?.focus()
-                  );
-                }}
-                className={`${primaryClass} w-full sm:w-auto`}
+                onClick={() => setStep("review")}
+                className={`${primaryClass} max-sm:max-w-[64%] max-sm:gap-2! max-sm:px-3! max-sm:text-xs!`}
               >
                 {t("reviewCart", { count: selectedSlotIds.length })}
                 <span aria-hidden="true">→</span>
@@ -507,6 +508,7 @@ export default function BookingForm({
       ) : (
         <section
           id="booking-review"
+          data-booking-step="review"
           tabIndex={-1}
           className={`${styles.rise} flex flex-col gap-6 outline-none`}
         >
@@ -518,7 +520,8 @@ export default function BookingForm({
               <button
                 type="button"
                 onClick={() => setStep("slots")}
-                className="inline-flex min-h-10 items-center text-sm underline-offset-4 hover:underline"
+                disabled={pending}
+                className="inline-flex min-h-11 items-center text-sm underline-offset-4 hover:underline"
               >
                 + {t("addMoreSlots")}
               </button>
@@ -558,7 +561,7 @@ export default function BookingForm({
                     type="button"
                     disabled={pending}
                     onClick={() => removeSlot(slot.id)}
-                    className="min-h-10 shrink-0 text-xs text-danger underline underline-offset-4 disabled:opacity-50"
+                    className="min-h-11 shrink-0 text-xs text-danger underline underline-offset-4 disabled:opacity-50"
                   >
                     {t("remove")}
                   </button>
@@ -618,7 +621,7 @@ export default function BookingForm({
                   }
                   className={fieldClass}
                 />
-                {hint && <span className="text-xs text-fg-subtle">{hint}</span>}
+                {hint && <span className="text-xs text-fg-muted">{hint}</span>}
               </label>
             ))}
             <label className="grid gap-1 text-sm">
@@ -643,6 +646,8 @@ export default function BookingForm({
           {errorMessage && (
             <p
               role="alert"
+              data-booking-alert
+              tabIndex={-1}
               className="border-l-2 border-danger bg-danger-surface px-3 py-2 text-sm text-danger"
             >
               {errorMessage}

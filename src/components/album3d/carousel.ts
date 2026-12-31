@@ -62,6 +62,11 @@ const CARD_D = 0.07;
 const SPACING = 2.95;
 const FLOOR_Y = -CARD_H / 2 - 0.35;
 const FOV = 30;
+// Only cards within 4.2 positions of the focus can be visible. Reuse
+// nine faces as the rail scrolls, even in an archive with hundreds of names.
+const VISIBLE_RADIUS = 4.2;
+const SIDE_CARDS = Math.floor(VISIBLE_RADIUS);
+const MAX_FACES = 2 * SIDE_CARDS + 1;
 const TEXTURE_W = 600;
 const TEXTURE_H = Math.round((TEXTURE_W * CARD_H) / CARD_W);
 
@@ -78,6 +83,7 @@ export function createCarousel(context: {
   renderer: WebGLRenderer;
   palette: EnginePalette;
   cards: CarouselCard[];
+  previews?: ReadonlyMap<string, HTMLImageElement>;
   reduced: () => boolean;
   lowPower: boolean;
   invalidate: () => void;
@@ -85,6 +91,8 @@ export function createCarousel(context: {
   const { renderer, cards, lowPower, invalidate } = context;
   let palette = context.palette;
   const count = cards.length;
+  const textureScale = lowPower ? 2 / 3 : 1;
+  let disposed = false;
 
   const scene = new Scene();
   scene.fog = new Fog(0xeae5e1, 12, 30);
@@ -110,6 +118,7 @@ export function createCarousel(context: {
   function paint(face: Face, index: number) {
     const card = cards[index];
     const c = face.canvas.getContext("2d") as CanvasRenderingContext2D;
+    c.setTransform(textureScale, 0, 0, textureScale, 0, 0);
     const w = TEXTURE_W;
     const h = TEXTURE_H;
     const ink = palette.dark ? "#ece6dc" : "#1c1a16";
@@ -171,32 +180,40 @@ export function createCarousel(context: {
     face.texture.needsUpdate = true;
   }
 
-  const faces: Face[] = cards.map((card, i) => {
+  const faces: Face[] = Array.from({ length: Math.min(count, MAX_FACES) }, () => {
     const group = new Group();
     const body = new Mesh(bodyGeometry, bodyMaterial);
     body.castShadow = !lowPower;
     const canvas = document.createElement("canvas");
-    canvas.width = TEXTURE_W;
-    canvas.height = TEXTURE_H;
+    canvas.width = TEXTURE_W * textureScale;
+    canvas.height = TEXTURE_H * textureScale;
     const texture = makeTexture(canvas, renderer);
     const material = new MeshStandardMaterial({ map: texture, roughness: 0.45 });
     const front = new Mesh(faceGeometry, material);
     front.position.z = CARD_D / 2 + 0.002;
     group.add(body, front);
-    group.userData.index = i;
     rail.add(group);
-    const face: Face = { group, canvas, texture, material, image: null, hover: 0 };
-    if (card.cover) {
-      loadImage(card.cover.med)
-        .then((image) => {
-          face.image = image;
-          paint(face, i);
-          invalidate();
-        })
-        .catch(() => undefined);
-    }
-    return face;
+    return { group, canvas, texture, material, image: null, hover: 0 };
   });
+
+  function bindCard(face: Face, index: number) {
+    face.group.userData.index = index;
+    face.hover = 0;
+    face.image = null;
+    paint(face, index);
+    const cover = cards[index].cover;
+    if (!cover) return;
+    const src = lowPower ? cover.thumb : cover.med;
+    loadImage(src, context.previews?.get(src))
+      .then((image) => {
+        // A fast swipe can reuse the face before this photo finishes decoding.
+        if (disposed || face.group.userData.index !== index) return;
+        face.image = image;
+        paint(face, index);
+        invalidate();
+      })
+      .catch(() => undefined);
+  }
 
   function applyPalette() {
     const page = toColor(palette.page);
@@ -215,7 +232,10 @@ export function createCarousel(context: {
     );
     floorMaterial.map.repeat.set(60, 60);
     floorMaterial.needsUpdate = true;
-    faces.forEach(paint);
+    for (const face of faces) {
+      const index = face.group.userData.index;
+      if (index !== undefined) paint(face, index);
+    }
   }
 
   let focusIndex = 0;
@@ -275,7 +295,13 @@ export function createCarousel(context: {
     frame();
 
     const bob = reduced ? 0 : Math.sin(clock * 1.6) * 0.04;
-    faces.forEach((face, i) => {
+    // Wrap slots and photographer indexes separately. Moving one step
+    // changes only the face at the far end, including across the loop.
+    const first = count > MAX_FACES ? Math.round(focusSpring.value) - SIDE_CARDS : 0;
+    for (let j = first; j < first + faces.length; j++) {
+      const face = faces[wrap(j, faces.length)];
+      const i = wrap(j, count);
+      if (face.group.userData.index !== i) bindCard(face, i);
       const k = offset(i, focusSpring.value);
       const d = Math.abs(k);
       const near = MathUtils.clamp(1 - d, 0, 1);
@@ -290,8 +316,8 @@ export function createCarousel(context: {
       face.group.position.set(x, y, z);
       face.group.rotation.set(near * tiltX.value, MathUtils.clamp(-k * 0.38, -0.7, 0.7) + near * tiltY.value, 0);
       face.group.scale.setScalar(1 + s * near * 0.14);
-      face.group.visible = d < 4.2;
-    });
+      face.group.visible = d < VISIBLE_RADIUS;
+    }
 
     lights.key.position.set(aim.x - 6, 12, 6);
     lights.key.target.position.copy(aim);
@@ -366,7 +392,7 @@ export function createCarousel(context: {
     pick(clientX, clientY, rect) {
       pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObject(rail, true)[0];
+      const hit = raycaster.intersectObject(rail, true).find(({ object }) => object.parent?.visible);
       const index = hit?.object.parent?.userData.index;
       return typeof index === "number" ? index : -1;
     },
@@ -384,6 +410,7 @@ export function createCarousel(context: {
       applyPalette();
     },
     dispose() {
+      disposed = true;
       for (const face of faces) {
         face.texture.dispose();
         face.material.dispose();
@@ -394,7 +421,7 @@ export function createCarousel(context: {
       floorMaterial.map?.dispose();
       floorMaterial.dispose();
       floor.geometry.dispose();
-      lights.environment.dispose();
+      lights.dispose();
     }
   };
 }

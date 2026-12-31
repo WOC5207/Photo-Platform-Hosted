@@ -133,14 +133,6 @@ type RenditionSize = (typeof SIZES)[number];
  */
 export const RENDITION_VERSION = 2;
 
-/** The widest rendition below -xl; a photo wider than this gets an -xl. */
-const FULL_WIDTH = 2560;
-
-/** Whether a photo has an -xl rendition, from its row. */
-export function hasXlRendition(photo: { width: number; renditionVersion?: number | null }): boolean {
-  return (photo.renditionVersion ?? 1) >= 2 && photo.width > FULL_WIDTH;
-}
-
 // libvips' "smart" (sharp YUV) chroma subsampling: about half again the
 // encoding time of the default, which the server now has to spare.
 const RENDITION_WEBP = { smartSubsample: true } as const;
@@ -861,25 +853,7 @@ export async function sweepDownloadCopies(): Promise<void> {
   await fs.writeFile(marker, "");
 }
 
-/**
- * A photo's public URLs. Pass the row's width and renditionVersion to learn
- * whether it has an -xl rendition; without them, or when it has none, xl is "".
- */
-export function photoUrls(
-  eventId: string,
-  photoId: string,
-  rendition?: { width: number; renditionVersion?: number | null }
-) {
-  const base = `/api/images/${eventId}/${photoId}`;
-  return {
-    thumb: `${base}-thumb.webp`,
-    med: `${base}-med.webp`,
-    full: `${base}-full.webp`,
-    xl: rendition && hasXlRendition(rendition) ? `${base}-xl.webp` : "",
-    /** The full-resolution master, metadata stripped, for downloading. */
-    download: `/api/images/${eventId}/download/${photoId}`
-  };
-}
+export { hasXlRendition, photoUrls } from "./photoUrls";
 
 // --- Site-level images (background, logo) -------------------------------
 // Not tied to a gallery event; they live under a per-owner "_site" folder (the
