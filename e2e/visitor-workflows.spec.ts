@@ -43,6 +43,15 @@ async function captureLinks(page: Page) {
   });
 }
 
+async function disableWebGL(page: Page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return /webgl/.test(type) ? null : getContext.call(this, type as "2d", ...(rest as []));
+    } as typeof getContext;
+  });
+}
+
 async function makeAlbum(page: Page, ownerId: string, count: number) {
   const image = await sharp({
     create: { width: 720, height: 480, channels: 3, background: "#a75831" }
@@ -69,7 +78,18 @@ async function makeAlbum(page: Page, ownerId: string, count: number) {
 test.describe("Portfolio navigation @desktop-only", () => {
   test("slow navigation keeps the current archive visible until the destination is ready", async ({ page, owner }) => {
     await makeAlbum(page, owner.id, 1);
+    // Keep the real panel transitions enabled, independent of a CI runner's
+    // ability to draw the animated WebGL background in software.
+    await disableWebGL(page);
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/en/3d");
+    const archive = page.locator(".album3d");
+    const panel = page.locator("#main-content");
+    const photographers = panel.locator('[data-menu-item="0"]');
+    await expect(archive).toHaveAttribute("data-flat", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-motion", "full");
+    await expect(panel.getByRole("heading", { level: 1 })).toBeVisible();
+
     const destination = "/en/3d/photographers";
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -78,22 +98,19 @@ test.describe("Portfolio navigation @desktop-only", () => {
       await route.continue();
     });
 
-    try {
-      await page.goto("/en/3d");
-      const panel = page.locator("#main-content");
-      await expect(panel.getByRole("heading", { level: 1 })).toBeVisible();
-      const request = page.waitForRequest((req) => new URL(req.url()).pathname === destination);
-      await page.locator('[data-menu-item="0"]').click();
-      await request;
-      await expect(page.locator(".album3d")).toHaveAttribute("aria-busy", "true");
-      await expect(panel).toHaveCSS("opacity", "1");
-      await expect(panel.locator('[data-menu-item="0"]')).toBeVisible();
-    } finally {
-      release();
-    }
+    // Playwright can wait for navigation to finish as part of click().
+    // Check the pending screen and unblock the response independently.
+    const checkPending = page.waitForRequest((req) => new URL(req.url()).pathname === destination)
+      .then(async () => {
+        await expect(archive).toHaveAttribute("aria-busy", "true");
+        await expect(panel).toHaveCSS("opacity", "1");
+        await expect(photographers).toBeVisible();
+      })
+      .finally(release);
+    await Promise.all([checkPending, photographers.click()]);
 
     await expect(page).toHaveURL(destination);
-    await expect(page.locator(".album3d")).not.toHaveAttribute("aria-busy", "true");
+    await expect(archive).not.toHaveAttribute("aria-busy", "true");
     await expect(page.locator("#main-content h1")).toBeVisible();
   });
 
@@ -181,12 +198,7 @@ test.describe("Portfolio navigation @desktop-only", () => {
 
   test("keyboard search, a failed image and the mobile light table without WebGL", async ({ page, owner }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.addInitScript(() => {
-      const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
-        return /webgl/.test(type) ? null : getContext.call(this, type as "2d", ...(rest as []));
-      } as typeof getContext;
-    });
+    await disableWebGL(page);
     await captureLinks(page);
     const album = await makeAlbum(page, owner.id, 16);
     const table = `/en/3d/u/${owner.username}/albums/summer/photos`;
