@@ -196,6 +196,37 @@ test.describe("Portfolio navigation @desktop-only", () => {
     }
   });
 
+  test.describe("High-density screens", () => {
+    test.use({ deviceScaleFactor: 3, viewport: { width: 1080, height: 1200 } });
+
+    test("both viewers use XL when available and recover from a missing rendition", async ({ page, owner }) => {
+      await disableWebGL(page);
+      const album = await makeAlbum(page, owner.id, 2);
+      const [wide, original] = album.photos;
+      await prisma.photo.update({
+        where: { id: wide.id },
+        data: { width: 4200, height: 2800, renditionVersion: 2 }
+      });
+      const image = page.locator('img[aria-busy="false"]');
+      const base = `/api/images/${album.id}/`;
+      const gallery = `/en/u/${owner.username}/gallery/summer`;
+      await page.goto(`${gallery}?photo=${wide.id}`);
+      await expect(image).toHaveJSProperty("currentSrc", new URL(`${base}${wide.id}-xl.webp`, page.url()).href);
+      await page.keyboard.press("ArrowRight");
+      await expect(image).toHaveAttribute("src", `${base}${original.id}-med.webp`);
+      await expect(image).not.toHaveAttribute("srcset", /3840w/);
+
+      let triedXL = false;
+      await page.route(`**/${wide.id}-xl.webp`, (route) => {
+        triedXL = true;
+        return route.fulfill({ status: 404 });
+      });
+      await page.goto(`/en/3d/u/${owner.username}/albums/summer/photos/${wide.id}`);
+      await expect(image).toHaveAttribute("src", `${base}${wide.id}-full.webp`);
+      expect(triedXL).toBe(true);
+    });
+  });
+
   test("keyboard search, a failed image and the mobile light table without WebGL", async ({ page, owner }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await disableWebGL(page);

@@ -11,6 +11,7 @@ import { screenPath } from "@/lib/siteMode";
 import { Rolling, pad } from "./hud";
 import styles from "./ArchiveSite.module.css";
 import { photoRect, type AlbumPhotos, type ArchiveFile } from "./types";
+import { placeholderStyle } from "@/lib/photoSources";
 
 // Opening a print and returning to the table should not suspend a second
 // time. Both screens share one lazy component and the same album data.
@@ -95,6 +96,8 @@ function TableScreen({
           src={gridCols === 1 ? photo.med : photo.thumb}
           width={photo.width}
           height={photo.height}
+          style={placeholderStyle(photo.placeholder, photo.width, photo.height)}
+          onLoad={(e) => e.currentTarget.style.removeProperty("background-image")}
           alt={photo.caption || t("printCount", { current: i + 1, total })}
           loading="lazy"
           decoding="async"

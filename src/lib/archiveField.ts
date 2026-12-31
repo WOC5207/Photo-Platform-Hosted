@@ -1,4 +1,4 @@
-import type { ArchiveColumn, ArchiveFile } from "@/components/album3d/types";
+import type { ArchiveColumn, ArchiveFile, ArchivePrint } from "@/components/album3d/types";
 
 /**
  * Choosing what the new site's field holds, and growing it. Pure, so the
@@ -6,10 +6,10 @@ import type { ArchiveColumn, ArchiveFile } from "@/components/album3d/types";
  * scene (scripts/test-archive-field.ts).
  */
 
-// Only ship ids and geometry across the server boundary. Each of the four
-// rendition URLs repeats both ids, up to 12 times per album for 160 albums.
+// Only the cover needs a preview. Keep URLs off the wire for all 12 prints
+// per album and build them in the client from the album and photo ids.
 export type ArchiveFileData = Omit<ArchiveFile, "prints"> & {
-  prints: { id: string; width: number; height: number }[];
+  prints: Pick<ArchivePrint, "id" | "width" | "height" | "placeholder">[];
 };
 export type Archive = { files: ArchiveFileData[]; columns: ArchiveColumn[] };
 

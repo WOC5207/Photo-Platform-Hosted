@@ -120,6 +120,7 @@ jobs:
       - run: npm run test:security
       - run: npm run test:moderation
       - run: npm run test:images
+      - run: npm run test:cdn-cache
       - run: npm run test:downloads
       - run: npm run test:email
       - run: npm run test:theme
@@ -137,6 +138,7 @@ jobs:
       - run: npm run test:moderation:db
       - run: npm run test:bookingorg
       - run: npm run test:slot-edit
+      - run: npm run test:rendition-sweep
       # Next salts server action IDs with this key; a random one per build
       # makes the gzip sizes test:build-budget checks vary by up to 0.2 KB
       # between runs of the same code. The key only reaches this job's test

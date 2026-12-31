@@ -10,6 +10,7 @@ import { useHistoryReplace } from "@/hooks/useHistoryReplace";
 import type { GalleryPhotoData } from "@/lib/galleryPhoto";
 import { albumPhotos, type AlbumPhoto } from "@/lib/photoUrls";
 import { lessMotion } from "@/lib/motion";
+import { placeholderStyle, placeholderUrl } from "@/lib/photoSources";
 
 // The site's motion tokens (--ease-out / --ease-in in globals.css), for the
 // animations run from script.
@@ -154,6 +155,9 @@ export default function AlbumViewer({
                   height={photo.height}
                   decoding="async"
                   loading={i < 3 ? "eager" : "lazy"}
+                  style={placeholderStyle(photo.placeholder, photo.width, photo.height)}
+                  // A photo with transparent areas must not keep the preview behind them.
+                  onLoad={(e) => e.currentTarget.style.removeProperty("background-image")}
                   className="block h-full w-full object-cover transition group-hover:opacity-90"
                 />
                 <PhotoCreditOverlay credit={photo.caption} />
@@ -450,7 +454,11 @@ function Lightbox({
         aria-hidden
         className="absolute -inset-24"
         style={{
-          backgroundImage: `url(${photo.thumb})`,
+          // The placeholder fills in until the thumbnail arrives.
+          backgroundImage: [
+            `url(${photo.thumb})`,
+            ...(photo.placeholder ? [`url("${placeholderUrl(photo.placeholder, photo.width, photo.height)}")`] : [])
+          ].join(", "),
           backgroundSize: "cover",
           backgroundPosition: "center",
           filter: "blur(40px)"

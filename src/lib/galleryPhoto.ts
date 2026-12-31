@@ -5,6 +5,7 @@ import { formatPhotoExif } from "@/lib/exif";
 /** Shared by the classic viewer and the light table, after publicPhotoWhere. */
 export const galleryPhotoSelect = {
   id: true, width: true, height: true, comment: true,
+  renditionVersion: true, placeholder: true,
   exifCameraModel: true, exifLensModel: true, exifFocalLengthMm: true,
   exifAperture: true, exifExposureTime: true, exifIso: true, exifTakenAt: true,
   credits: {
@@ -21,6 +22,8 @@ export function galleryPhoto(photo: Prisma.PhotoGetPayload<{ select: typeof gall
     id: photo.id,
     width: photo.width,
     height: photo.height,
+    renditionVersion: photo.renditionVersion,
+    placeholder: photo.placeholder,
     caption: formatCredits(photo.credits),
     comment: photo.comment,
     socialLinks: creditSocialLinks(photo.credits),

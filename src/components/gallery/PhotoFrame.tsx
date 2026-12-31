@@ -2,21 +2,23 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { largeSrcSet, placeholderUrl } from "@/lib/photoSources";
+import type { AlbumPhoto } from "@/lib/photoUrls";
 
-type Sources = { thumb: string; med: string; full: string };
-const srcSet = (photo: Sources) => `${photo.med} 1280w, ${photo.full} 2560w`;
+type Sources = Pick<AlbumPhoto, "thumb" | "med" | "full" | "xl">;
 
 // Keep only in-flight work. The image routes control cache lifetime and access.
 const decoding = new Map<string, Promise<void>>();
 
 export function decodePhoto(photo: Sources, sizes = "100vw", speculative = false) {
-  const key = `${photo.med}:${sizes}`;
+  const srcSet = largeSrcSet(photo);
+  const key = `${srcSet}:${sizes}`;
   const pending = decoding.get(key);
   if (pending) return pending;
   const image = new Image();
   image.fetchPriority = speculative ? "low" : "auto";
   image.sizes = sizes;
-  image.srcset = srcSet(photo);
+  image.srcset = srcSet;
   image.src = photo.med;
   const ready = image.decode().catch(() => undefined).finally(() => decoding.delete(key));
   decoding.set(key, ready);
@@ -41,22 +43,31 @@ export function useWarmPhotos(photos: Sources[], index: number, sizes: string, e
 
 /** A new print gets its own preview. The old photo can never show through
  * the letterbox around a differently shaped print. Key by photo id. */
-export default function PhotoFrame({ photo, sizes, alt }: { photo: Sources; sizes: string; alt: string }) {
+export default function PhotoFrame({ photo, sizes, alt }: { photo: AlbumPhoto; sizes: string; alt: string }) {
   const t = useTranslations("album3d");
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [fallback, setFallback] = useState<"full" | "med" | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const preview = state !== "ready" && placeholderUrl(photo.placeholder, photo.width, photo.height);
 
   return (
     <>
       {state !== "ready" && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={photo.thumb} alt="" decoding="async" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
+        <img
+          src={photo.thumb}
+          alt=""
+          decoding="async"
+          style={preview ? { background: `center / contain no-repeat url("${preview}")` } : undefined}
+          onLoad={(event) => event.currentTarget.style.removeProperty("background")}
+          className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+        />
       )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        key={attempt}
-        src={photo.med}
-        srcSet={srcSet(photo)}
+        key={`${attempt}-${fallback ?? "auto"}`}
+        src={fallback ? photo[fallback] : photo.med}
+        srcSet={fallback ? undefined : largeSrcSet(photo)}
         sizes={sizes}
         alt={alt}
         decoding="async"
@@ -64,11 +75,11 @@ export default function PhotoFrame({ photo, sizes, alt }: { photo: Sources; size
         aria-busy={state === "loading"}
         onLoad={() => setState("ready")}
         onError={(event) => {
-          const image = event.currentTarget;
-          if (image.srcset && image.currentSrc.endsWith(photo.full)) {
-            image.removeAttribute("srcset");
-            image.src = photo.med;
-          } else setState("error");
+          // A failed srcset candidate does not make the browser try a smaller one.
+          const failed = event.currentTarget.currentSrc;
+          if (!fallback && photo.xl && failed.endsWith(photo.xl)) setFallback("full");
+          else if (fallback === "full" || (!fallback && failed.endsWith(photo.full))) setFallback("med");
+          else setState("error");
         }}
         onClick={(event) => event.stopPropagation()}
         className={`relative max-h-full max-w-full object-contain ${state === "ready" ? "" : "opacity-0"}`}
@@ -82,6 +93,7 @@ export default function PhotoFrame({ photo, sizes, alt }: { photo: Sources; size
             onClick={(event) => {
               event.stopPropagation();
               setState("loading");
+              setFallback(null);
               setAttempt((value) => value + 1);
             }}
           >

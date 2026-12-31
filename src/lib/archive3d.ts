@@ -40,13 +40,13 @@ const archiveSelect = {
   owner: { select: { id: true, username: true, displayName: true, settings: { select: { bookingEnabled: true } } } },
   coverPhoto: {
     where: publicPhotoWhere,
-    select: { id: true, width: true, height: true }
+    select: { id: true, width: true, height: true, placeholder: true }
   },
   photos: {
     where: publicPhotoWhere,
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     take: PRINTS_PER_ALBUM,
-    select: { id: true, width: true, height: true }
+    select: { id: true, width: true, height: true, placeholder: true }
   },
   _count: { select: { photos: { where: publicPhotoWhere } } }
 } satisfies Prisma.EventSelect;
@@ -176,7 +176,11 @@ function buildArchive(
       dateLabel: formatDateRange(event.dateStart, event.dateEnd),
       photoCount: event._count.photos,
       href: `${ownerBasePath(event.owner.username)}/gallery/${event.slug}`,
-      prints: prints.slice(0, PRINTS_PER_ALBUM)
+      // Only the first print is drawn in the field. Keep previews off the rest of the stack.
+      prints: prints.slice(0, PRINTS_PER_ALBUM).map(({ id, width, height, placeholder }, i) => ({
+        id, width, height,
+        ...(i === 0 && placeholder ? { placeholder } : {})
+      }))
     });
   }
 

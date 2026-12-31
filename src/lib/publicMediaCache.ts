@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { revalidateTag } from "next/cache";
 import { createBoundedCache, invalidateBoundedCaches } from "@/lib/boundedCache";
+import { requestImagePurge } from "@/lib/cdnCache";
 import { prisma } from "@/lib/db";
 import { eventDir, siteDir } from "@/lib/images";
 import { moderationAllowsPublicPhoto } from "@/lib/photoVisibility";
@@ -124,6 +125,9 @@ export async function getEquipmentMediaMetadata(qrToken: string) {
 
 export function invalidatePublicMedia(tags: string[] = []) {
   invalidateBoundedCaches(["public-media", "public-content", ...tags]);
+  // Whatever changed may have taken a photo out of public view, so drop
+  // Cloudflare's copies too (when it is set up to; see cdnCache.ts).
+  requestImagePurge();
   revalidateTag("public-media");
   revalidateTag("public-content");
   for (const tag of tags) revalidateTag(tag);

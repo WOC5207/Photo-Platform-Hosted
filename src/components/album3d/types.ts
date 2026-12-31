@@ -28,6 +28,8 @@ export interface ArchivePrint {
   download: string;
   width: number;
   height: number;
+  /** The blurred stand-in (base64 WebP), on an album's cover print only. */
+  placeholder?: string;
 }
 
 export interface ArchiveFile {
